@@ -1,0 +1,16 @@
+{
+  "description": "Desktop Browser Agent — Bengali-first AI agent extension for desktop Chrome, Edge and Firefox, for any desktop browser work.",
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "name": "desktop-browser-agent",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node server.js",
+    "start": "node server.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "version": "1.0.0"
+}

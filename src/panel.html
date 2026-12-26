@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ব্রাউজার এজেন্ট</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div class="app-shell">
+<header class="app-header">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="3"/>
+        <path d="M3 9h18"/>
+        <path d="M10 14l2.5 2.5L16 13"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>ব্রাউজার এজেন্ট</h1>
+      <p id="status" role="status">প্রস্তুত</p>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button id="theme-toggle" type="button" class="btn-ghost btn-compact" aria-label="ডার্ক বা লাইট মোড বদলান">🌙 ডার্ক</button>
+    <button id="settings-jump" type="button" class="btn-ghost btn-compact" aria-label="সেটিংস খুলুন">⚙ সেটিংস</button>
+    <button id="open-tab" type="button" class="btn-ghost btn-compact" aria-label="প্যানেল পুরো ট্যাবে খুলুন">ট্যাবে খুলুন</button>
+  </div>
+</header>
+
+<nav class="mode-tabs" role="tablist" aria-label="কাজের ধরন">
+  <button type="button" role="tab" data-mode-tab="browser" aria-selected="true" class="mode-tab on">🌐 ব্রাউজার</button>
+  <button type="button" role="tab" data-mode-tab="coding" aria-selected="false" class="mode-tab">💻 কোডিং</button>
+  <button type="button" role="tab" data-mode-tab="website" aria-selected="false" class="mode-tab">🏗️ ওয়েবসাইট</button>
+</nav>
+<main class="app-main">
+  <div class="stage-column">
+    <section class="panel-section log-section" aria-label="লগ">
+      <div id="first-run-guide" class="guide-card" hidden>
+        <h2>স্বাগতম! ৩ ধাপে শুরু করুন</h2>
+        <ol>
+          <li>নিচে সেটিংসে <b>পেয়ারিং কোড</b> দিয়ে সার্ভারে লগইন করুন — তাহলে ফ্রি লেনেই কাজ চলবে, নিজের চাবি লাগবে না।</li>
+          <li>উপরে ধরন বেছে নিন: <b>ব্রাউজার</b> (পেজে কাজ), <b>কোডিং</b> বা <b>ওয়েবসাইট</b> বানানো।</li>
+          <li>বড় মাইকে বাংলায় বলুন বা লিখুন, তারপর <b>শুরু করুন</b> চাপুন। থামাতে সবসময় <b>থামুন</b> বোতাম আছে।</li>
+        </ol>
+        <button id="guide-done" type="button" class="btn-secondary">বুঝেছি, শুরু করি</button>
+      </div>
+      <div id="plan-bar" class="plan-bar" hidden aria-live="polite"></div>
+      <div id="checkpoint-card" class="checkpoint-card" hidden role="region" aria-label="আগের কাজের চেকপয়েন্ট"></div>
+      <section id="browser-live" class="browser-live" aria-label="লাইভ ব্রাউজার প্রিভিউ">
+        <div class="live-head">
+          <span id="working-pulse" class="working-pulse" aria-hidden="true"></span>
+          <span id="working-text" role="status">প্রস্তুত</span>
+          <span class="live-spacer"></span>
+          <button id="pause-btn" type="button" class="btn-ghost btn-compact" disabled aria-label="কাজে বিরতি দিন বা আবার শুরু করুন">⏸ বিরতি</button>
+          <button id="open-browser" type="button" class="btn-ghost btn-compact" aria-label="কাজের ব্রাউজার ট্যাব খুলুন, নিজে চালান">🌐 ব্রাউজার খুলুন</button>
+        </div>
+        <div class="preview-card">
+          <img id="preview-img" class="preview-img" alt="কাজের পেজের লাইভ প্রিভিউ" hidden>
+          <div class="preview-meta">
+            <img id="preview-favicon" class="preview-favicon" alt="" width="16" height="16" hidden>
+            <span id="preview-title" class="preview-title">কোনো পেজ বেছে নেওয়া হয়নি</span>
+          </div>
+          <p id="preview-url" class="preview-url">—</p>
+        </div>
+        <ol id="step-timeline" class="step-timeline" aria-label="ধাপের তালিকা"></ol>
+      </section>
+      <section id="coding-workspace" class="coding-workspace" hidden aria-label="কোডিং ও GitHub ওয়ার্কস্পেস">
+        <div class="cw-card" id="gh-auth-card">
+          <div class="live-head">
+            <h2 class="cw-title">GitHub সরাসরি</h2>
+            <span class="live-spacer"></span>
+            <span id="gh-status" class="hint" role="status">সংযুক্ত নেই</span>
+            <button id="gh-logout-btn" type="button" class="btn-ghost btn-compact" hidden>লগআউট</button>
+          </div>
+          <div id="gh-login-box" class="cw-login">
+            <label for="gh-client-id" class="field-label">GitHub OAuth Client ID (Device Flow, secret নয়)</label>
+            <input id="gh-client-id" type="text" autocomplete="off" spellcheck="false" value="Ov23lijyGxPIk4IApC26" placeholder="যেমন: Ov23li…" aria-label="GitHub OAuth Client ID" readonly>
+            <div class="row cw-row">
+              <button id="gh-device-btn" type="button" class="btn-secondary">Device লগইন (public repo)</button>
+              <button id="gh-pat-toggle" type="button" class="btn-ghost btn-compact">অথবা টোকেন</button>
+              <a id="fix-ci-btn" href="https://github.com/faridahmed6682-bussiness/browser-agent-extension/actions/workflows/auto-fix.yml" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-compact cw-link">🛠️ Fix CI</a>
+            </div>
+            <div id="gh-pat-box" hidden>
+              <label for="gh-pat-input" class="field-label">Fine-grained token (শুধু storage-এ mask হয়ে থাকে)</label>
+              <input id="gh-pat-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token">
+              <button id="gh-pat-save" type="button" class="btn-secondary">টোকেন দিয়ে যুক্ত করুন</button>
+            </div>
+            <div id="gh-device-banner" class="cw-device" hidden role="status" aria-live="polite">
+              <p class="cw-device-title">GitHub অনুমোদন বাকি</p>
+              <ol class="cw-device-steps">
+                <li><b>খুলুন</b> চেপে GitHub পেজে যান</li>
+                <li>নিচের কোড বসিয়ে <b>Continue</b>, তারপর <b>Authorize</b> চাপুন</li>
+                <li>এই পেজে ফিরে আসুন — লগইন নিজে ধরা পড়বে</li>
+              </ol>
+              <div class="cw-code-row">
+                <code id="gh-user-code" class="cw-code">----</code>
+                <button id="gh-copy-code" type="button" class="btn-ghost btn-compact">কপি</button>
+                <a id="gh-verify-link" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-compact cw-link">খুলুন</a>
+              </div>
+              <p id="gh-device-msg" class="cw-device-msg"><span class="cw-spinner" aria-hidden="true"></span><span id="gh-device-msg-text">অনুমোদনের অপেক্ষায়…</span></p>
+              <div class="row cw-row cw-device-actions">
+                <button id="gh-device-check" type="button" class="btn-secondary btn-compact">এখন যাচাই করুন</button>
+                <button id="gh-device-retry" type="button" class="btn-secondary btn-compact" hidden>নতুন কোড নিন</button>
+                <button id="gh-device-cancel" type="button" class="btn-ghost btn-compact">বাতিল</button>
+              </div>
+            </div>
+          </div>
+          <div id="gh-repo-box" class="cw-repo" hidden>
+            <div class="cw-grid">
+              <select id="gh-repo" aria-label="GitHub রেপোজিটরি"><option value="">রেপো বেছে নিন…</option></select>
+              <button id="gh-refresh-repos" type="button" class="btn-ghost btn-compact">রিফ্রেশ</button>
+            </div>
+            <div class="cw-grid">
+              <select id="gh-branch" aria-label="ব্রাঞ্চ"><option value="main">main</option></select>
+              <input id="gh-new-branch" type="text" autocomplete="off" spellcheck="false" placeholder="নতুন ব্রাঞ্চ (ঐচ্ছিক)" aria-label="নতুন ব্রাঞ্চের নাম">
+            </div>
+            <div class="row cw-row">
+              <button id="gh-create-branch" type="button" class="btn-ghost btn-compact">নতুন ব্রাঞ্চ</button>
+              <button id="gh-pr-btn" type="button" class="btn-secondary btn-compact">PR বানান</button>
+              <button id="gh-ci-fix-btn" type="button" class="btn-secondary btn-compact">Actions দেখুন ও ঠিক করুন</button>
+            </div>
+            <p id="gh-ci-status" class="hint" role="status" hidden></p>
+          </div>
+        </div>
+
+        <div class="cw-card" id="hybrid-card">
+          <div class="live-head"><h2 class="cw-title">🏗️ বাইরের বিল্ডার দিয়ে ওয়েবসাইট</h2></div>
+          <p class="hint">বাংলায় বলুন → prompt তৈরি হবে → নিজের account-এ builder site-এ নিজে পাঠান (login/CAPTCHA/payment নিজে) → ZIP download বা GitHub sync → এখানে ZIP import করে নিজের repo-তে push → fix লাগলে নিজের coding agent।</p>
+          <select id="hybrid-builder" aria-label="বিল্ডার বেছে নিন"></select>
+          <p id="hybrid-builder-note" class="hint"></p>
+          <textarea id="hybrid-goal" rows="3" placeholder="যেমন: আমার মুদি দোকানের ওয়েবসাইট বানাও, পণ্য আর অর্ডারসহ" aria-label="ওয়েবসাইটের বর্ণনা বাংলায়"></textarea>
+          <div class="row cw-row">
+            <button id="hybrid-prompt-btn" type="button" class="btn-secondary">Prompt বানিয়ে কপি করুন</button>
+            <a id="hybrid-open" href="https://aistudio.google.com/apps" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-compact cw-link">Builder খুলুন</a>
+          </div>
+          <textarea id="hybrid-prompt" rows="4" readonly placeholder="তৈরি prompt এখানে আসবে" aria-label="তৈরি prompt"></textarea>
+          <label class="field-label" for="hybrid-zip">Builder থেকে download করা ZIP import করুন</label>
+          <input id="hybrid-zip" type="file" accept=".zip,application/zip">
+          <p id="hybrid-status" class="hint" role="status"></p>
+          <ul id="hybrid-files" class="checkpoint-list"></ul>
+          <div class="row cw-row">
+            <button id="hybrid-push-btn" type="button" class="btn-primary" disabled>বেছে নেওয়া repo/branch-এ push করুন</button>
+          </div>
+        </div>
+
+        <div class="cw-card cw-workbench">
+          <div class="cw-tree-pane">
+            <input id="file-tree-filter" type="search" placeholder="ফাইল খুঁজুন…" aria-label="ফাইল খুঁজুন">
+            <ul id="file-tree" class="file-tree" aria-label="ফাইল ট্রি"></ul>
+            <p id="file-tree-empty" class="hint">রেপো বেছে নিলে ফাইল দেখা যাবে।</p>
+          </div>
+          <div class="cw-editor-pane">
+            <div class="live-head cw-editor-head">
+              <span id="editor-file-label" class="cw-file-label">কোনো ফাইল খোলা নেই</span>
+              <span class="live-spacer"></span>
+              <button id="editor-undo-btn" type="button" class="btn-ghost btn-compact" disabled>Undo</button>
+              <button id="editor-redo-btn" type="button" class="btn-ghost btn-compact" disabled>Redo</button>
+              <button id="editor-checkpoint-btn" type="button" class="btn-ghost btn-compact">চেকপয়েন্ট</button>
+              <button id="editor-diff-btn" type="button" class="btn-secondary btn-compact">Diff ও কমিট</button>
+            </div>
+            <div id="cm-editor-host" class="cm-host"></div>
+            <div id="diff-approval-card" class="diff-card diff-approval" hidden role="region" aria-label="Diff অনুমোদন কার্ড">
+              <div class="live-head">
+                <strong id="diff-approval-title">পরিবর্তন দেখে অনুমতি দিন</strong>
+                <span class="live-spacer"></span>
+                <span id="diff-approval-stats" class="hint"></span>
+              </div>
+              <pre id="diff-approval-body"></pre>
+              <label for="gh-commit-msg" class="field-label">কমিট বার্তা</label>
+              <input id="gh-commit-msg" type="text" placeholder="যেমন: বাগ ঠিক করা হলো" aria-label="কমিট বার্তা">
+              <div class="row cw-row">
+                <button id="diff-approve-btn" type="button" class="btn-primary">✓ অনুমতি দিন (কমিট/প্রয়োগ)</button>
+                <button id="diff-reject-btn" type="button" class="btn-ghost">✕ বাতিল করুন</button>
+              </div>
+            </div>
+            <div class="cw-checkpoints">
+              <div class="live-head">
+                <span class="hint">চেকপয়েন্ট (Undo ইতিহাস)</span>
+                <span class="live-spacer"></span>
+                <button id="checkpoint-undo-btn" type="button" class="btn-ghost btn-compact" disabled>↩ আগের অবস্থায় ফিরুন</button>
+              </div>
+              <ul id="checkpoint-list" class="checkpoint-list" aria-label="চেকপয়েন্ট তালিকা"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div id="log" aria-live="polite"></div>
+      <section id="task-history-section" class="task-history" aria-label="আগের কাজের ইতিহাস">
+        <div class="live-head">
+          <h2 class="history-title">আগের কাজ</h2>
+          <span class="live-spacer"></span>
+          <button id="history-clear" type="button" class="btn-ghost btn-compact" aria-label="কাজের ইতিহাস মুছুন">মুছুন</button>
+        </div>
+        <ul id="task-history" class="task-history-list"></ul>
+        <p id="task-history-empty" class="hint">এখনো কোনো কাজের ইতিহাস নেই।</p>
+      </section>
+      <div class="welcome-state" aria-label="শুরু করার উদাহরণ">
+        <div class="welcome-emblem" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="3"/>
+            <path d="M3 9h18"/>
+            <path d="M9.5 14.2l2.3 2.3L16 12.5"/>
+          </svg>
+        </div>
+        <h2 class="welcome-title">আজ ব্রাউজারে কী করতে চান?</h2>
+        <p class="welcome-sub">বাংলায় নির্দেশ লিখুন বা বলুন — পেজ পড়া, ফর্ম পূরণ, মাল্টি-ট্যাব ও রিসার্চ সবই হবে।</p>
+        <div class="quick-prompts">
+          <button type="button" class="quick-prompt" data-prompt="এই পেজের মূল তথ্য সংক্ষেপে বাংলায় বলো">
+            <span class="qp-title">পেজ সংক্ষেপ</span>
+            <span class="qp-desc">এই পেজের মূল তথ্য গুছিয়ে বলো</span>
+          </button>
+          <button type="button" class="quick-prompt" data-prompt="এই পেজের তালিকা ও দামগুলো খুঁজে সাজিয়ে দেখাও">
+            <span class="qp-title">তালিকা ও দাম</span>
+            <span class="qp-desc">টেবিল বা পণ্যের তথ্য বের করো</span>
+          </button>
+          <button type="button" class="quick-prompt" data-prompt="এই বিষয়ে অন্তত ৪টি ভিন্ন সোর্স রিসার্চ করে তুলনাসহ বলো">
+            <span class="qp-title">মাল্টি-সোর্স রিসার্চ</span>
+            <span class="qp-desc">একাধিক সাইট/বিকল্প যাচাই করো</span>
+          </button>
+          <button type="button" class="quick-prompt" data-prompt="পেজের ফর্মের প্রয়োজনীয় ঘরগুলো দেখে পূরণ করতে সাহায্য করো">
+            <span class="qp-title">স্মার্ট ফর্ম সাহায্য</span>
+            <span class="qp-desc">পাসওয়ার্ড/OTP ছাড়া নিরাপদে কাজ</span>
+          </button>
+        </div>
+      </div>
+      <div id="card" hidden role="alertdialog" aria-live="assertive" aria-label="নিশ্চিতকরণ কার্ড"></div>
+    </section>
+
+    <section class="panel-section composer-section" aria-label="নির্দেশ">
+      <div class="composer-box">
+        <label for="goal" class="sr-only">কী করতে হবে, বাংলায় লিখুন</label>
+        <textarea id="goal" rows="2" aria-label="কী করতে হবে, বাংলায় লিখুন" placeholder="কী করতে হবে বাংলায় লিখুন… (যেমন: এই পেজে দামটা খুঁজে বলো)"></textarea>
+        <div class="composer-toolbar">
+          <div class="row voice-row">
+            <button id="composer-plus" type="button" class="composer-plus" aria-label="সেটিংস ও আরও অপশন খুলুন">+</button>
+            <button id="micBtn" type="button" class="mic-big" aria-label="ভয়েসে বলুন" aria-pressed="false">🎤 বলুন</button>
+            <button id="liveBtn" type="button" aria-label="Gemini Live ভয়েস চালু বা বন্ধ করুন" aria-pressed="false">🔴 Live বলুন</button>
+            <label class="voice-check" for="voiceAutoStart">
+              <input id="voiceAutoStart" type="checkbox" aria-label="বললেই শুরু">
+              <span>বললেই শুরু</span>
+            </label>
+          </div>
+          <div class="row actions">
+            <button id="start" type="button" disabled aria-label="কাজ শুরু করুন">শুরু করুন</button>
+            <button id="stop" type="button" class="danger" aria-label="কাজ থামুন">থামুন</button>
+          </div>
+        </div>
+      </div>
+      <div class="meta-block">
+        <div class="meta-line">
+          <p class="hint meta-tab" id="pinned-tab">কাজের ট্যাব: —</p>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="voiceStatus" role="status" aria-live="polite">ভয়েস প্রস্তুত</span>
+        </div>
+        <div id="coding-row" class="row coding-row" hidden>
+          <span id="coding-session" class="hint">কোডিং সেশন: নতুন</span>
+          <button id="coding-new-session" type="button" class="btn-ghost btn-compact">নতুন সেশন</button>
+        </div>
+        <p class="hint meta-safety">পাসওয়ার্ড/OTP/কার্ডের ধাপে এজেন্ট থেমে থাকবে — আপনি নিজে করলে বাকি কাজ এগোবে।</p>
+      </div>
+    </section>
+  </div>
+
+  <details id="settings" class="settings-card">
+    <summary>সেটিংস — মডেলের লেন, চাবি ও ওয়ার্কফ্লো</summary>
+    <div class="settings-body">
+      <p class="hint">চাবি এই ব্রাউজারের storage-এ সেভ থাকে; শুধু আপনার বেছে নেওয়া প্রোভাইডারের কাছেই পাঠানো হয়, ডেভেলপারের কোনো সার্ভারে নয়। লগে কখনো দেখানো হয় না। চ্যাটে চাবি পাঠাবেন না। Base URL হলো API-র মূল ঠিকানা (শেষে /chat/completions এজেন্ট নিজে যোগ করে), https:// হতে হবে।</p>
+      <div class="settings-group" id="pairing-group">
+        <h2>সার্ভার লগইন (পেয়ারিং কোড)</h2>
+        <p class="hint">ওয়েবসাইট-বিল্ডার সার্ভারের ৬ অঙ্কের পেয়ারিং কোড বসালে pairingId নিয়ে x-nexus-pairing হেডারে ফ্রি লেন চলবে; সার্ভার ব্যস্ত/বন্ধ থাকলে নিচের নিজের চাবির লেনে যাবে।</p>
+        <p id="pair-status" class="hint" role="status">লগইন করা নেই — ফ্রি লেনের জন্য পেয়ারিং কোড বসান।</p>
+        <label for="pair-code" class="field-label">পেয়ারিং কোড (৬ অঙ্ক বা টোকেন)</label>
+        <input id="pair-code" type="password" autocomplete="off" spellcheck="false" placeholder="৬ অঙ্কের পেয়ারিং কোড বসান" aria-label="পেয়ারিং কোড">
+        <div class="row">
+          <button id="pair-btn" type="button" class="btn-secondary">লগইন করুন</button>
+          <button id="unpair-btn" type="button" class="btn-ghost" hidden>লগআউট</button>
+        </div>
+      </div>
+      <div id="lanes"></div>
+      <button id="add-lane" type="button" class="btn-secondary btn-full" disabled aria-label="আরেকটি লেন যোগ করুন">+ আরেকটি লেন</button>
+
+      <div class="settings-group">
+        <h2>Gemini Live ভয়েস</h2>
+        <p class="hint">🔴 Live বলুন বোতামে Gemini লেনের সেভ করা চাবি দিয়ে সরাসরি বাংলায় কথা বলা যায়; শোনা কথা নির্দেশের ঘরে বসবে ("বললেই শুরু" চালু থাকলে কাজও শুরু হবে)। একটা চাবির quota শেষ হলে পরের চাবি, সব চাবি শেষ হলে পরের মডেল ধরা হবে; সব ব্যর্থ হলে সাধারণ ভয়েস (bn-BD) চালু হবে। মাইকের শব্দ Google-এর Gemini সার্ভারে যাবে — চাবি লগে কখনো দেখানো হয় না।</p>
+        <label for="liveModel" class="field-label">Live মডেল (ব্যর্থ হলে এই ক্রমেই পরেরটা)</label>
+        <select id="liveModel" aria-label="Gemini Live মডেল">
+          <option value="gemini-4-live">Gemini 4 Live</option>
+          <option value="gemini-3.8-live">Gemini 3.8 Live (GA, সুপারিশ করা)</option>
+          <option value="gemini-live-1">Gemini Live 1 (GA)</option>
+          <option value="gemini-live-2.5-flash-native-audio">Gemini Live 2.5 Flash Native Audio (GA)</option>
+          <option value="custom">নিজের মডেল (নিচে নাম লিখুন)</option>
+        </select>
+        <label for="liveModelCustom" class="field-label">নিজের Live মডেলের নাম</label>
+        <input id="liveModelCustom" type="text" autocomplete="off" spellcheck="false" placeholder="যেমন: gemini-4-live" aria-label="নিজের Gemini Live মডেলের নাম">
+        <label for="max-steps" class="field-label">সর্বোচ্চ ধাপ (৫–৪০)</label>
+        <input id="max-steps" type="number" min="5" max="40" step="1" value="20" aria-label="সর্বোচ্চ ধাপ">
+      </div>
+
+      <div class="settings-group">
+        <h2>দীর্ঘ কাজ ও ভিশন সেটিংস</h2>
+        <label class="toggle-row" for="longRunMode">
+          <input id="longRunMode" type="checkbox" aria-label="দীর্ঘ কাজের মোড">
+          <span>দীর্ঘ কাজের মোড (অগ্রগতি থাকলে প্রতিবার জিজ্ঞেস করে সর্বোচ্চ ২০০ ধাপ / ৬০ মিনিট পর্যন্ত বাড়াবে)</span>
+        </label>
+        <label class="toggle-row" for="visionFallback">
+          <input id="visionFallback" type="checkbox" aria-label="দরকারে স্ক্রিনশট ফলব্যাক">
+          <span>দরকারে স্ক্রিনশট ফলব্যাক (DOM খালি/আটকে গেলে; পাসওয়ার্ড/OTP/পেমেন্ট পেজে কখনো নয়)</span>
+        </label>
+        <label class="toggle-row" for="showBadges">
+          <input id="showBadges" type="checkbox" aria-label="হলুদ নম্বর ব্যাজ দেখাও">
+          <span>হলুদ নম্বর ব্যাজ দেখাও (বন্ধ রাখলে পেজ পরিষ্কার থাকবে; এজেন্ট তবুও পুরোপুরি কাজ করবে)</span>
+        </label>
+        <label class="toggle-row" for="fastResearch">
+          <input id="fastResearch" type="checkbox" checked aria-label="দ্রুত রিসার্চ মোড">
+          <span>দ্রুত রিসার্চ মোড (ট্যাব না খুলে Gemini Search Grounding ও ব্যাকগ্রাউন্ড fetch দিয়ে একাধিক সোর্স খোঁজা)</span>
+        </label>
+        <label class="toggle-row" for="compactA11y">
+          <input id="compactA11y" type="checkbox" checked aria-label="কম্প্যাক্ট অ্যাক্সেসিবিলিটি ট্রি (@eN)">
+          <span>কম্প্যাক্ট অ্যাক্সেসিবিলিটি ট্রি (<code>@e1</code>/<code>@e2</code> ও পেজ আউটলাইন — কম টোকেনে দ্রুত ও নির্ভুল কাজ)</span>
+        </label>
+        <label for="confirmPolicy" class="field-label">কাজে অনুমতি নীতি</label>
+        <select id="confirmPolicy" aria-label="কাজে অনুমতি নীতি">
+          <option value="delete_payment">শুধু ডিলিট ও পেমেন্টে অনুমতি (বাকি সব অটো)</option>
+          <option value="delete_only">শুধু ডিলিটে অনুমতি (বাকি সব অটো)</option>
+          <option value="standard" selected>সব ঝুঁকিপূর্ণ কাজে অনুমতি (সাধারণ — প্রস্তাবিত)</option>
+        </select>
+        <p class="hint">প্রতি ধাপ শেষে প্রগতি ব্রাউজারে সেভ থাকে (গোপন তথ্য ছাড়া), যাতে প্যানেল রিলোড হলেও আগের ধাপ থেকে চালিয়ে যাওয়া যায়। বহু-ঘণ্টার আন-অ্যাটেন্ডেড কাজের জন্য রেপোর <code>scripts/long-run-worker.mjs</code> ব্যবহার করুন।</p>
+      </div>
+
+      <div class="settings-group">
+        <h2>সংরক্ষিত ওয়ার্কফ্লো ও ডেটা এক্সপোর্ট</h2>
+        <p class="hint">সফল কাজকে পুনরায় ব্যবহারের জন্য সেভ রাখুন (JSON এক্সপোর্ট/ইম্পোর্ট), অথবা বর্তমান পেজের তালিকা/টেবিল থেকে সরাসরি CSV বা JSON ডাউনলোড করুন।</p>
+        <div class="row wf-toolbar">
+          <button id="wf-save-last" type="button" class="btn-secondary">শেষ কাজ সেভ করুন</button>
+          <button id="wf-export" type="button" class="btn-secondary">JSON এক্সপোর্ট</button>
+          <label class="btn-file" for="wf-import">
+            <span>JSON ইম্পোর্ট</span>
+            <input id="wf-import" type="file" accept=".json,application/json" hidden aria-label="ওয়ার্কফ্লো JSON ইম্পোর্ট করুন">
+          </label>
+        </div>
+        <div id="workflow-list" class="workflow-list" aria-live="polite"></div>
+        <label for="extract-selector" class="field-label">কাস্টম CSS সিলেক্টর (ঐচ্ছিক, খালি রাখলে অটো-ডিটেক্ট)</label>
+        <input id="extract-selector" type="text" autocomplete="off" spellcheck="false" placeholder="যেমন: table tbody tr বা article" aria-label="তালিকা তোলার CSS সিলেক্টর">
+        <div class="row wf-toolbar">
+          <button id="extract-csv" type="button" class="btn-secondary">তালিকা তুলুন (CSV)</button>
+          <button id="extract-json" type="button" class="btn-secondary">তালিকা তুলুন (JSON)</button>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <h2>এই সাইটের অনুমতি</h2>
+        <p class="hint" id="site-origin">সাইট: —</p>
+        <div class="row permission-group" role="group" aria-label="সাইটের অনুমতি">
+          <button type="button" data-mode="allow" aria-label="এই সাইটের অনুমতি Allow">Allow</button>
+          <button type="button" data-mode="ask" aria-label="এই সাইটের অনুমতি Ask">Ask</button>
+          <button type="button" data-mode="block" aria-label="এই সাইটের অনুমতি Block">Block</button>
+        </div>
+        <p class="hint">Ask (সাধারণ): পাঠানো/কেনা/মোছার মতো কাজে আগে জিজ্ঞেস করবে। Allow: জিজ্ঞেস না করে করবে, তবে পেমেন্ট/মোছার কাজে তবু জিজ্ঞেস করবে, আর পাসওয়ার্ড/OTP/কার্ডে থামবে। Block: এই সাইটে এজেন্ট চলবে না।</p>
+      </div>
+
+      <div class="settings-footer">
+        <button id="save" type="button" class="btn-primary btn-full" disabled aria-label="সেটিংস সেভ করুন">সেভ করুন</button>
+        <p id="save-note" class="hint" role="status">সেটিংস পড়া হচ্ছে… পড়া শেষ হলে সেভ/শুরু চালু হবে।</p>
+      </div>
+    </div>
+  </details>
+</main>
+</div>
+
+<script src="logic.js"></script>
+<script src="nexus-client.js"></script>
+<script src="github-client.js"></script>
+<script src="editor.js"></script>
+<script src="hybrid-builder.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>
