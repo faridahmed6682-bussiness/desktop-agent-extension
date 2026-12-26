@@ -458,7 +458,9 @@
           <option value="delete_only">শুধু ডিলিটে অনুমতি (বাকি সব অটো)</option>
           <option value="standard" selected>সব ঝুঁকিপূর্ণ কাজে অনুমতি (সাধারণ — প্রস্তাবিত)</option>
         </select>
-        <p class="hint">প্রতি ধাপ শেষে প্রগতি ব্রাউজারে সেভ থাকে (গোপন তথ্য ছাড়া), যাতে প্যানেল রিলোড হলেও আগের ধাপ থেকে চালিয়ে যাওয়া যায়। বহু-ঘণ্টার আন-অ্যাটেন্ডেড কাজের জন্য রেপোর <code>scripts/long-run-worker.mjs</code> ব্যবহার করুন।</p>
+        <label for="allowedDomains" class="field-label">অনুমোদিত ডোমেইন (allowed_domains, ঐচ্ছিক)</label>
+        <input id="allowedDomains" type="text" placeholder="example.com, *.gov.bd — খালি রাখলে সব সাইট" aria-label="অনুমোদিত ডোমেইন">
+        <p class="hint">তালিকা দিলে এজেন্ট শুধু ওই ডোমেইনেই navigate/fetch করতে পারবে। প্রতি ধাপ শেষে প্রগতি ব্রাউজারে সেভ থাকে (গোপন তথ্য ছাড়া), যাতে প্যানেল রিলোড হলেও আগের ধাপ থেকে চালিয়ে যাওয়া যায়। বহু-ঘণ্টার আন-অ্যাটেন্ডেড কাজের জন্য রেপোর <code>scripts/long-run-worker.mjs</code> ব্যবহার করুন।</p>
       </div>
 
       <div class="settings-group">

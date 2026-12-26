@@ -1356,6 +1356,8 @@ if (typeof globalThis !== 'undefined') {
     deadline: 0,
     runId: 0,
     routeCache: {},
+    allowedDomains: [],
+    recipes: [],
     /* Save/start stay disabled until settings are loaded: saving
      * from the empty pre-load state would wipe saved keys. */
     settingsLoaded: false,
@@ -2500,6 +2502,14 @@ if (typeof globalThis !== 'undefined') {
         ? savedPolicy : 'standard';
       var cpEl = $('confirmPolicy');
       if (cpEl) cpEl.value = state.confirmPolicy;
+    } catch (e) {}
+    try {
+      var gdData = await storageGet(['allowedDomains', 'baRecipes']);
+      state.allowedDomains = Array.isArray(gdData && gdData.allowedDomains)
+        ? gdData.allowedDomains : [];
+      state.recipes = Logic.pruneRecipes(gdData && gdData.baRecipes);
+      var adEl = $('allowedDomains');
+      if (adEl) adEl.value = (state.allowedDomains || []).join(', ');
     } catch (e) {}
     state.settingsVersion = Number(data.baSettingsVersion) || 0;
     state.keyTombstones =
@@ -4894,6 +4904,9 @@ if (typeof globalThis !== 'undefined') {
   /* ---------- agent loop ---------- */
 
   async function fetchPublicPageSafe(rawUrl, deadline) {
+    if (!Logic.domainAllowed(rawUrl, state.allowedDomains)) {
+      return { ok: false, error: 'domain-not-allowed' };
+    }
     if (!Logic.isPublicHttpUrl(rawUrl)) {
       return { ok: false, error: 'blocked-url' };
     }
@@ -4920,7 +4933,8 @@ if (typeof globalThis !== 'undefined') {
           catch (e) { return { ok: false, error: 'blocked-redirect' }; }
           /* Every redirect hop is validated BEFORE it is fetched;
            * https never downgrades to http. */
-          if (!Logic.isPublicHttpUrl(nextUrl)) {
+          if (!Logic.isPublicHttpUrl(nextUrl) ||
+              !Logic.domainAllowed(nextUrl, state.allowedDomains)) {
             return { ok: false, error: 'blocked-redirect' };
           }
           if (/^https:/i.test(currentUrl) && /^http:/i.test(nextUrl)) {
@@ -5421,7 +5435,9 @@ if (typeof globalThis !== 'undefined') {
         var preTabless = await interruptBoundary();
         if (preTabless.stop) return;
         log('দ্রুত রিসার্চ মোড: কোনো ব্রাউজার ট্যাব না খুলেই সোর্স খুঁজছি…', 'step');
-        var grounded = await runGeminiGroundedResearch(goal, runSettings.lanes, deadline);
+        var grounded = state.allowedDomains.length
+          ? { ok: false, error: 'domain-not-allowed' }
+          : await runGeminiGroundedResearch(goal, runSettings.lanes, deadline);
         if (stopped()) return;
         if (grounded && grounded.ok) {
           var srcLines = (grounded.sources || []).map(function (s, idx) {
@@ -5489,6 +5505,12 @@ if (typeof globalThis !== 'undefined') {
         } else if (cached) {
           log('আগের সংরক্ষিত পথ যাচাই-হওয়া নয় — সেটা চালানো হবে না, মডেল দিয়ে এগোচ্ছি।', 'step');
         }
+        var knownRecipe = cand.tab &&
+          Logic.findRecipe(state.recipes, cand.tab.url, goal);
+        if (knownRecipe && !replay) {
+          log('এই পেজের recipe জানা আছে (' + knownRecipe.steps.length +
+            ' ধাপ) — locator মিলিয়ে মডেল এগোবে, মান সংরক্ষিত নেই।', 'step');
+        }
       }
       var localCreatesTab = !!(localAction &&
         localAction.a === 'navigate' &&
@@ -5534,7 +5556,8 @@ if (typeof globalThis !== 'undefined') {
             origin: startOrigin,
             currentUrl: cand.tab ? cand.tab.url : '',
             siteModes: runSettings.siteModes,
-            confirmPolicy: state.confirmPolicy
+            confirmPolicy: state.confirmPolicy,
+            allowedDomains: state.allowedDomains
           });
           if (localDecision.blocked) {
             log(Logic.friendlyErrorBn(localDecision.blocked) + ' ' +
@@ -5545,7 +5568,8 @@ if (typeof globalThis !== 'undefined') {
             var localTier = Logic.actionRiskTier({
               action: localAction, mode: localMode, origin: startOrigin,
               currentUrl: cand.tab ? cand.tab.url : '',
-              siteModes: runSettings.siteModes, confirmPolicy: state.confirmPolicy
+              siteModes: runSettings.siteModes, confirmPolicy: state.confirmPolicy,
+              allowedDomains: state.allowedDomains
             });
             var localApproved = await confirmCard({
               tier: localTier.tier, allowSessionApprove: false,
@@ -5592,8 +5616,9 @@ if (typeof globalThis !== 'undefined') {
           var localLanded = await tabOp(api.tabs.get(cand.tab.id), 'tabs.get')
             .catch(function () { return null; });
           if (localLanded &&
-              Logic.siteModeFor(runSettings.siteModes,
-                Logic.originOf(localLanded.url)) === 'block') {
+              (Logic.siteModeFor(runSettings.siteModes,
+                Logic.originOf(localLanded.url)) === 'block' ||
+               !Logic.domainAllowed(localLanded.url, state.allowedDomains))) {
             log('পেছনে গিয়ে Block করা সাইটে পৌঁছেছে — এজেন্ট থামল।', 'err');
             return;
           }
@@ -5682,6 +5707,10 @@ if (typeof globalThis !== 'undefined') {
         var mode = Logic.siteModeFor(runSettings.siteModes, origin);
         if (mode === 'block') {
           log('এই সাইটে (Block) এজেন্ট চলবে না: ' + origin, 'err');
+          return;
+        }
+        if (!Logic.domainAllowed(tab.url, state.allowedDomains)) {
+          log('এই ডোমেইন অনুমোদিত তালিকায় নেই, থামলাম: ' + origin, 'err');
           return;
         }
 
@@ -5866,6 +5895,15 @@ if (typeof globalThis !== 'undefined') {
             };
             state.routeCache = Logic.pruneRouteCache(state.routeCache);
             persistRouteCacheMerged();
+            /* Stagehand-style recipe: locator steps, values as
+             * placeholders, never customer data. */
+            var recipe = Logic.makeRecipe(tab.url, goal, routeSteps);
+            if (recipe) {
+              state.recipes = Logic.pruneRecipes(
+                [recipe].concat((state.recipes || []).filter(
+                  function (r) { return r.key !== recipe.key; })));
+              storageSet({ baRecipes: state.recipes }).catch(function () {});
+            }
           } else if (routeSteps.length && !replay) {
             log('শেষ অবস্থা যাচাই হয়নি বলে এই পথ সংরক্ষণ করা হলো না।', 'step');
           }
@@ -5925,7 +5963,8 @@ if (typeof globalThis !== 'undefined') {
           action: action, target: target, mode: mode,
           origin: origin, currentUrl: tab.url, siteModes: runSettings.siteModes,
           createdTabIds: agentCreatedTabIds,
-          confirmPolicy: state.confirmPolicy
+          confirmPolicy: state.confirmPolicy,
+          allowedDomains: state.allowedDomains
         });
         if (replay && (decision.confirm || decision.blocked)) {
           /* A cached step that now needs confirmation is not replayed
@@ -6052,7 +6091,7 @@ if (typeof globalThis !== 'undefined') {
           if (stopped()) return;
           var landed = await tabOp(api.tabs.get(tab.id), 'tabs.get')
             .catch(function () { return null; });
-          if (landed && Logic.siteModeFor(runSettings.siteModes, Logic.originOf(landed.url)) === 'block') {
+          if (landed && (Logic.siteModeFor(runSettings.siteModes, Logic.originOf(landed.url)) === 'block' || !Logic.domainAllowed(landed.url, state.allowedDomains))) {
             log('পেছনে গিয়ে Block করা সাইটে পৌঁছেছে — এজেন্ট থামল।', 'err');
             return;
           }
@@ -6108,7 +6147,7 @@ if (typeof globalThis !== 'undefined') {
               notice = 'ওই ট্যাবে কাজ করা যাবে না। অন্য tabId বা new_tab ব্যবহার করো।';
               continue;
             }
-            if (Logic.siteModeFor(runSettings.siteModes, Logic.originOf(switchTarget.url)) === 'block') {
+            if (Logic.siteModeFor(runSettings.siteModes, Logic.originOf(switchTarget.url)) === 'block' || !Logic.domainAllowed(switchTarget.url, state.allowedDomains)) {
               history.push({ summary: summary + ' → Block করা সাইট' });
               notice = 'ওই ট্যাবের সাইট Block করা আছে। অন্য ট্যাবে যাও।';
               continue;
@@ -6310,6 +6349,14 @@ if (typeof globalThis !== 'undefined') {
           }
         } else if (!localAction) {
           var rstep2 = { a: action.a };
+          if (target && !Logic.isSecretElement(target) &&
+              !target.shopFilled) {
+            rstep2.label = Logic.redactSnapshotText(
+              target.label || target.placeholder || '', true);
+            rstep2.role = target.role || '';
+            rstep2.context = Logic.redactSnapshotText(
+              target.contextLabel || '', true);
+          }
           if (action.a === 'click' && target) {
             rstep2.fingerprint = target.fingerprint;
             rstep2.consequential = Logic.isConsequentialElement(target) || decision.confirm;
@@ -9011,6 +9058,19 @@ if (typeof globalThis !== 'undefined') {
     confirmPolicyEl.addEventListener('change', function () {
       state.confirmPolicy = Logic.normalizeConfirmPolicy(confirmPolicyEl.value);
       storageSet({ confirmPolicy: state.confirmPolicy }).catch(function () {});
+    });
+  }
+  var allowedDomainsEl = $('allowedDomains');
+  if (allowedDomainsEl) {
+    allowedDomainsEl.addEventListener('change', function () {
+      state.allowedDomains = allowedDomainsEl.value
+        .split(/[\s,]+/).filter(Boolean);
+      if (state.allowedDomains.length &&
+          !Logic.normalizeAllowedDomains(state.allowedDomains).length) {
+        log('অনুমোদিত ডোমেইন ঠিকমতো লেখা হয়নি — নিরাপত্তার জন্য সব আটকানো থাকবে।', 'err');
+      }
+      storageSet({ allowedDomains: state.allowedDomains })
+        .catch(function () {});
     });
   }
   if (typeof document !== 'undefined' && document.addEventListener) {

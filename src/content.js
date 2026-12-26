@@ -1697,6 +1697,36 @@
     };
   }
 
+
+  /* Nearest labelled container (form/dialog/section/nav) — the
+   * indexed-DOM context that disambiguates duplicate labels. */
+  function contextLabelOf(el) {
+    try {
+      var node = el.parentElement;
+      for (var depth = 0; node && depth < 8; depth++) {
+        var tag = (node.tagName || '').toLowerCase();
+        if (/^(form|dialog|section|nav|fieldset)$/.test(tag) ||
+            node.getAttribute && node.getAttribute('role') === 'dialog') {
+          var lab = node.getAttribute && (node.getAttribute('aria-label') || '');
+          if (!lab && tag === 'fieldset') {
+            var leg = node.querySelector && node.querySelector('legend');
+            lab = leg ? leg.textContent : '';
+          }
+          if (!lab) {
+            var hd = node.querySelector &&
+              node.querySelector('h1,h2,h3,legend');
+            lab = hd ? hd.textContent : '';
+          }
+          lab = Logic.cleanText(lab || '', 60);
+          if (lab) return lab;
+          if (tag === 'form' || tag === 'dialog') return '';
+        }
+        node = node.parentElement;
+      }
+    } catch (e) {}
+    return '';
+  }
+
   function describe(el, ref, opts) {
     var light = !!(opts && opts.light);
     var tag = el.tagName.toLowerCase();
@@ -1745,6 +1775,7 @@
       submitValue: submitValueOf(el),
       targetAttr: el.getAttribute ? (el.getAttribute('target') || '') : '',
       contextText: contextTextOf(el),
+      contextLabel: contextLabelOf(el),
       contextHash: light ? '' : ancestorContextHash(el),
       formContext: formContext,
       formAction: formContext ? formContext.action : '',
@@ -2625,7 +2656,12 @@
       /* Occlusion is judged at the element's current position; the
        * caller revalidates again after scrolling/gliding, so a banner
        * covering the target post-scroll is caught before the click. */
-      occluded: el.isConnected && isVisible(el) ? occluded(el) : false
+      occluded: el.isConnected && isVisible(el) ? occluded(el) : false,
+      /* Playwright-style actionability facts. */
+      receivesEvents: !(el.isConnected && isVisible(el) && occluded(el)),
+      needsEditable: action.a === 'type',
+      editable: !el.readOnly && !el.disabled &&
+        (el.isContentEditable || /^(input|textarea)$/i.test(el.tagName || ''))
     };
     var decision = Logic.decideRevalidation(
       { ref: action.ref, fingerprint: entry.info.fingerprint, snapshotId: snapshotId },
@@ -2925,6 +2961,24 @@
         if (Logic.isSecretElement(describe(el, action.ref))) {
           hideCursorNow();
           return { ok: false, blocked: 'secret-field', change: 'error' };
+        }
+        /* Stability: rect must not move across two frames
+         * (animated targets are waited out once, then revalidated). */
+        var rectA = viewportRect(el);
+        await new Promise(function (r) {
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(function () { requestAnimationFrame(r); });
+          } else setTimeout(r, 32);
+        });
+        if (stopped()) { hideCursorNow(); return { ok: false, stopped: true, change: 'error' }; }
+        if (!Logic.rectStable(rectA, viewportRect(el), 2)) {
+          await new Promise(function (r) { setTimeout(r, 120); });
+          var stableCheck = revalidate(action, snapshotId, { requireViewport: true });
+          if (stableCheck.decision === 'stale') {
+            hideCursorNow();
+            return { ok: false, stale: true, reason: stableCheck.reason };
+          }
+          el = stableCheck.el;
         }
         showRing(el);
         var point = elementCenter(el);

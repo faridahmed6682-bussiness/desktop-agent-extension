@@ -1973,6 +1973,9 @@ var Logic = (function () {
     if (siteModeFor(opts.siteModes, u.origin) === 'block') {
       return { confirm: false, blocked: 'block-origin', reason: 'block-origin' };
     }
+    if (!domainAllowed(u.href, opts.allowedDomains)) {
+      return { confirm: false, blocked: 'domain-not-allowed', reason: 'domain-not-allowed' };
+    }
     /* Red reasons FIRST: a new-tab/cross-origin (yellow) verdict
      * must never mask a private/credential/sensitive/http (red)
      * destination, or the card becomes session-approvable. */
@@ -2093,6 +2096,9 @@ var Logic = (function () {
       return { confirm: false, blocked: 'private-host', reason: 'non-public-url' };
     }
     if (action.a === 'navigate' || action.a === 'new_tab' || action.a === 'fetch_page') {
+      if (!domainAllowed(action.url, opts.allowedDomains)) {
+        return { confirm: false, blocked: 'domain-not-allowed', reason: 'domain-not-allowed' };
+      }
       var risk = navigateRisk(action.url, opts.origin, opts.siteModes);
       if (risk.blocked) return { confirm: false, blocked: risk.blocked, reason: risk.reason };
       if (policy !== 'standard') {
@@ -2115,6 +2121,10 @@ var Logic = (function () {
     if (action.a === 'switch_tab') {
       return { confirm: false, reason: 'routine' };
     }
+    if (mode === 'block' && (action.a === 'click' || action.a === 'type' ||
+        action.a === 'select')) {
+      return { confirm: false, blocked: 'block-origin', reason: 'block-origin' };
+    }
     var target = opts.target || null;
     var acts = action.a === 'click' || (action.a === 'type' && action.submit);
     if (!acts || !target) return { confirm: false, reason: 'routine' };
@@ -2131,7 +2141,8 @@ var Logic = (function () {
       var clkDests = allClickDestinations(target);
       for (var pdi = 0; pdi < clkDests.length; pdi++) {
         var pGate = destinationDecision(clkDests[pdi], {
-          origin: opts.origin, currentUrl: opts.currentUrl, siteModes: opts.siteModes
+          origin: opts.origin, currentUrl: opts.currentUrl, siteModes: opts.siteModes,
+          allowedDomains: opts.allowedDomains
         });
         if (pGate && pGate.blocked) return pGate;
       }
@@ -2198,7 +2209,7 @@ var Logic = (function () {
         destList[di] === labelled2.ancestorHref;
       var dest2 = destinationDecision(destList[di], {
         origin: opts.origin, currentUrl: opts.currentUrl,
-        siteModes: opts.siteModes,
+        siteModes: opts.siteModes, allowedDomains: opts.allowedDomains,
         targetAttr: isAncestor
           ? (target.ancestorTargetAttr || labelled2.ancestorTargetAttr || '')
           : ((target.labelledControl &&
@@ -2263,7 +2274,7 @@ var Logic = (function () {
     'credential-url': true,
     'private-host': true,
     'http': true,
-    'block-origin': true,
+    'block-origin': true, 'domain-not-allowed': true,
     'bad-scheme': true,
     'bad-url': true,
     'cross-origin-destructive': true,
@@ -2645,7 +2656,10 @@ var Logic = (function () {
       if (!displayLabel) displayLabel = el.placeholder || el.ariaLabel || el.title || el.alt || '';
       var line = '@e' + el.ref + ' ' + compactRole(el.role, el.tag) +
         ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, 56), elSecretCtx)) + '"' +
-        stateMarks(el, customerPage || el.shopFilled);
+        stateMarks(el, customerPage || el.shopFilled) +
+        (!customerPage && el.contextLabel
+          ? ' in "' + escapeQuoted(redactSnapshotText(
+              cleanText(el.contextLabel, 40), elSecretCtx)) + '"' : '');
       if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
           el.shopFilled || (customerPage &&
             (isInputLike(el) || isChoiceElement(el) || el.role === 'listbox' ||
@@ -2726,7 +2740,10 @@ var Logic = (function () {
       });
       var line = '[' + el.ref + '] ' + sanitizeRole(el.role, el.tag) +
         ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, MAX_LABEL),
-          elSecretCtx)) + '"' + stateMarks(el, customerPage || el.shopFilled);
+          elSecretCtx)) + '"' + stateMarks(el, customerPage || el.shopFilled) +
+        (!customerPage && el.contextLabel
+          ? ' in "' + escapeQuoted(redactSnapshotText(
+              cleanText(el.contextLabel, 40), elSecretCtx)) + '"' : '');
       if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
           el.shopFilled || (customerPage &&
             (isInputLike(el) || isChoiceElement(el) || el.role === 'listbox' ||
@@ -3066,6 +3083,8 @@ var Logic = (function () {
     if (current.inViewport === false) return { decision: 'stale', reason: 'not-in-viewport' };
     if (current.disabled) return { decision: 'stale', reason: 'disabled' };
     if (current.occluded) return { decision: 'stale', reason: 'occluded' };
+    var act = actionabilityDecision(current);
+    if (!act.ok) return { decision: 'stale', reason: act.reason };
     return { decision: 'ok', ref: expected.ref };
   }
 
@@ -5632,6 +5651,268 @@ var Logic = (function () {
     ];
   }
 
+  /* ---------- guardrails / recipe / actionability (clean-room) ----------
+   * Ideas only, no copied code: indexed DOM context (Page Agent),
+   * observe->cache->deterministic replay (Stagehand), allowed_domains
+   * + secret placeholders (browser-use), per-site approval
+   * (Nanobrowser), actionability checks (Playwright). */
+
+  /* allowed_domains: empty list = unrestricted (existing behaviour).
+   * Entry "example.com" matches that host only; "*.example.com"
+   * matches subdomains, not the apex. IP literals match exactly. */
+  function normalizeAllowedDomains(list) {
+    var out = [];
+    (Array.isArray(list) ? list : String(list || '').split(/[\s,]+/))
+      .forEach(function (raw) {
+        var d = String(raw || '').trim().toLowerCase()
+          .replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.$/, '');
+        if (!d || d === '*') return;
+        if (!/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) &&
+            !/^\d+\.\d+\.\d+\.\d+$/.test(d)) return;
+        if (out.indexOf(d) === -1 && out.length < 50) out.push(d);
+      });
+    return out;
+  }
+  function domainAllowed(url, allowedDomains) {
+    var rawCount = (Array.isArray(allowedDomains) ? allowedDomains
+      : String(allowedDomains || '').split(/[\s,]+/))
+      .filter(function (x) { return String(x || '').trim(); }).length;
+    var list = normalizeAllowedDomains(allowedDomains);
+    if (!rawCount) return true;
+    if (!list.length) return false; /* invalid-only list: fail closed */
+    var host;
+    try {
+      var du = new URL(String(url || ''));
+      if (du.protocol !== 'https:' && du.protocol !== 'http:') return false;
+      if (du.username || du.password) return false;
+      host = du.hostname.toLowerCase().replace(/\.$/, '');
+    } catch (e) { return false; }
+    if (!host) return false;
+    return list.some(function (d) {
+      if (d.indexOf('*.') === 0) {
+        var base = d.slice(2);
+        return host.length > base.length + 1 &&
+          host.slice(-(base.length + 1)) === '.' + base;
+      }
+      return host === d;
+    });
+  }
+
+  /* Secret placeholders: the model only ever sees {{secret:name}}.
+   * Resolution happens locally, only for a plain type action whose
+   * whole value is the placeholder, only on an allowlisted origin,
+   * never with submit (human submits). */
+  var SECRET_PLACEHOLDER_RE = /^\{\{secret:([a-z0-9_-]{1,40})\}\}$/i;
+  function maskSecretsForModel(text, secrets) {
+    var out = String(text == null ? '' : text);
+    Object.keys(secrets || {}).forEach(function (name) {
+      var v = secrets[name] && secrets[name].value;
+      if (typeof v === 'string' && v.length >= 4) {
+        out = out.split(v).join('{{secret:' + name + '}}');
+      }
+    });
+    return out;
+  }
+  function resolveSecretPlaceholder(action, secrets, origin) {
+    if (!action || action.a !== 'type' || action.submit) {
+      return { ok: false, reason: 'not-plain-type' };
+    }
+    var m = String(action.text || '').trim().match(SECRET_PLACEHOLDER_RE);
+    if (!m) return { ok: false, reason: 'no-placeholder' };
+    var entry = (secrets || {})[m[1]] || (secrets || {})[m[1].toLowerCase()];
+    if (!entry || typeof entry.value !== 'string' || !entry.value) {
+      return { ok: false, reason: 'unknown-secret' };
+    }
+    var origins = Array.isArray(entry.origins) ? entry.origins : [];
+    if (!origin || origins.indexOf(origin) === -1) {
+      return { ok: false, reason: 'origin-not-allowed' };
+    }
+    return { ok: true, action: Object.assign({}, action, { text: entry.value }) };
+  }
+
+  /* Per-site approval: block stops everything on the origin,
+   * allow skips only routine/yellow, ask confirms consequential.
+   * Red reasons confirm in every mode. */
+  function siteApprovalDecision(mode, reason) {
+    if (mode === 'block') return { blocked: 'block-origin', confirm: false };
+    if (isRedReason(reason)) return { confirm: true, reason: reason };
+    if (mode === 'allow') return { confirm: false, reason: 'allow-mode' };
+    return { confirm: !!reason && reason !== 'routine' &&
+      reason !== 'same-origin', reason: reason || 'routine' };
+  }
+
+  /* Recipe cache (Stagehand-style): a verified sequence stored by
+   * origin+path+goal, steps addressed by locator (role+label+context)
+   * never by ref, typed values replaced by {{input:n}} placeholders
+   * so customer data is never persisted. Replay is deterministic;
+   * any locator mismatch invalidates the recipe (self-heal by
+   * re-observing with the model). */
+  var RECIPE_MAX = 60, RECIPE_MAX_STEPS = 20;
+  function recipeKey(url, goal) {
+    var u;
+    try { u = new URL(String(url || '')); } catch (e) { return ''; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    return hashString(u.origin + u.pathname + '|' +
+      cleanText(goal || '', 300).toLowerCase());
+  }
+  function sanitizeRecipeStep(step, idx) {
+    if (!step || typeof step !== 'object') return null;
+    var a = String(step.a || '');
+    if (['click', 'type', 'select', 'navigate', 'scroll', 'wait']
+        .indexOf(a) === -1) return null;
+    var label = cleanText(redactSnapshotText(step.label || '', true), 80);
+    if (hasSensitiveText(label) || SECRET_LABEL_RE.test(label)) return null;
+    if (/(name|address|phone|mobile|nid|birth|father|mother|নাম|ঠিকানা|মোবাইল|জন্ম|পিতা|মাতা)/i
+          .test(label)) return null;
+    if (a === 'click' && (!label ||
+        /(delete|payment|pay now|checkout|submit|send|publish|মুছ|পেমেন্ট|জমা|পাঠান)/i
+          .test(label))) return null;
+    if (a === 'navigate' && !isCacheableNavigateUrl(step.url)) return null;
+    var out = { a: a };
+    if (label) out.label = label;
+    if (step.role) out.role = sanitizeRole(step.role, step.tag);
+    if (step.context) {
+      var ctx = cleanText(redactSnapshotText(step.context, true), 60);
+      if (hasSensitiveText(ctx) ||
+          /(name|address|phone|mobile|nid|birth|father|mother|নাম|ঠিকানা|মোবাইল|জন্ম|পিতা|মাতা)/i
+            .test(ctx)) return null;
+      out.context = ctx;
+    }
+    if (a === 'type' || a === 'select') out.value = '{{input:' + idx + '}}';
+    if (a === 'navigate') out.url = String(step.url);
+    if (a === 'scroll') out.dir = step.dir === 'up' ? 'up' : 'down';
+    return out;
+  }
+  function makeRecipe(url, goal, steps, now) {
+    var key = recipeKey(url, goal);
+    if (!key || !Array.isArray(steps) || !steps.length ||
+        steps.length > RECIPE_MAX_STEPS) return null;
+    var clean = [];
+    for (var i = 0; i < steps.length; i++) {
+      var st = sanitizeRecipeStep(steps[i], i);
+      if (!st) return null;
+      clean.push(st);
+    }
+    var u = new URL(String(url));
+    if (isSensitiveActionPath(u.pathname) ||
+        u.pathname.split('/').some(isSensitiveSegment) ||
+        u.pathname.split('/').some(isTokenSegment) ||
+        u.pathname.split('/').some(isShortTokenSegment)) return null;
+    return { key: key, origin: u.origin, pathHash: hashString(u.pathname),
+      goalHash: hashString(cleanText(goal || '', 300).toLowerCase()),
+      steps: clean, createdAt: now || Date.now(), hits: 0 };
+  }
+  function pruneRecipes(recipes, now) {
+    var list = (Array.isArray(recipes) ? recipes : [])
+      .map(function (r) {
+        if (!r || !r.key || !Array.isArray(r.steps) || !r.steps.length ||
+            r.steps.length > RECIPE_MAX_STEPS) return null;
+        if (now && r.createdAt && now - r.createdAt >= 90 * 24 * 3600e3) {
+          return null;
+        }
+        var steps = [];
+        for (var i = 0; i < r.steps.length; i++) {
+          var st = sanitizeRecipeStep(r.steps[i], i);
+          if (!st) return null;
+          steps.push(st);
+        }
+        return { key: String(r.key).slice(0, 64),
+          origin: originOf(r.origin || ''),
+          pathHash: String(r.pathHash || '').slice(0, 64),
+          goalHash: String(r.goalHash || '').slice(0, 64),
+          steps: steps, createdAt: Number(r.createdAt) || 0,
+          hits: Number(r.hits) || 0 };
+      })
+      .filter(Boolean);
+    list.sort(function (x, y) {
+      return (y.hits || 0) - (x.hits || 0) ||
+        (y.createdAt || 0) - (x.createdAt || 0);
+    });
+    return list.slice(0, RECIPE_MAX);
+  }
+  function findRecipe(recipes, url, goal) {
+    var key = recipeKey(url, goal);
+    if (!key) return null;
+    var hit = pruneRecipes(recipes).filter(function (r) {
+      return r.key === key;
+    })[0];
+    return hit || null;
+  }
+  /* Match a recipe step to exactly one snapshot element by locator;
+   * zero or multiple matches = recipe stale, never guess. */
+  function matchRecipeStep(step, elements) {
+    if (!step || (step.a !== 'click' && step.a !== 'type' &&
+        step.a !== 'select')) return { ok: true, ref: null };
+    var want = cleanText(step.label || '', 80).toLowerCase();
+    var matches = (elements || []).filter(function (el) {
+      if (el.disabled || el.secret || isSecretElement(el)) return false;
+      if (step.role && sanitizeRole(el.role, el.tag) !== step.role) {
+        return false;
+      }
+      var lab = cleanText(el.label || el.placeholder ||
+        el.ariaLabel || '', 80).toLowerCase();
+      if (lab !== want) return false;
+      if (step.context && cleanText(el.contextLabel || '', 60)
+          .toLowerCase() !== cleanText(step.context, 60).toLowerCase()) {
+        return false;
+      }
+      return true;
+    });
+    if (matches.length !== 1) {
+      return { ok: false, reason: matches.length ? 'ambiguous' : 'not-found' };
+    }
+    return { ok: true, ref: matches[0].ref };
+  }
+
+  /* Playwright-style actionability, pure decision over measured
+   * facts: visible, stable (rect unchanged across two frames),
+   * receives events at the click point, enabled, editable for type. */
+  function actionabilityDecision(facts) {
+    facts = facts || {};
+    if (!facts.connected) return { ok: false, reason: 'disconnected' };
+    if (!facts.visible) return { ok: false, reason: 'not-visible' };
+    if (facts.stable === false) return { ok: false, reason: 'not-stable' };
+    if (facts.receivesEvents === false) {
+      return { ok: false, reason: 'not-receiving-events' };
+    }
+    if (facts.disabled) return { ok: false, reason: 'disabled' };
+    if (facts.needsEditable && !facts.editable) {
+      return { ok: false, reason: 'not-editable' };
+    }
+    return { ok: true, reason: 'actionable' };
+  }
+  function rectStable(a, b, tolerance) {
+    if (!a || !b) return false;
+    var t = tolerance == null ? 1 : tolerance;
+    return Math.abs(a.left - b.left) <= t &&
+      Math.abs(a.top - b.top) <= t &&
+      Math.abs(a.width - b.width) <= t &&
+      Math.abs(a.height - b.height) <= t;
+  }
+
+  /* Snapshot diff (Page Agent indexed DOM): what changed between
+   * two snapshots, by ref fingerprint, for a compact model update. */
+  function snapshotDiff(prev, curr) {
+    var before = {}, after = {};
+    ((prev && prev.elements) || []).forEach(function (e) {
+      before[e.ref] = e.fingerprint || '';
+    });
+    ((curr && curr.elements) || []).forEach(function (e) {
+      after[e.ref] = e.fingerprint || '';
+    });
+    var added = [], removed = [], changed = [];
+    Object.keys(after).forEach(function (r) {
+      if (!(r in before)) added.push(+r);
+      else if (before[r] !== after[r]) changed.push(+r);
+    });
+    Object.keys(before).forEach(function (r) {
+      if (!(r in after)) removed.push(+r);
+    });
+    return { added: added, removed: removed, changed: changed,
+      unchanged: !added.length && !removed.length && !changed.length };
+  }
+
+
   return {
     MAX_REFS: MAX_REFS, MAX_LABEL: MAX_LABEL, MAX_EXCERPT: MAX_EXCERPT,
     CURSOR_MIN_MS: CURSOR_MIN_MS, CURSOR_MAX_MS: CURSOR_MAX_MS,
@@ -5791,7 +6072,18 @@ var Logic = (function () {
     compactHref: compactHref,
     formatA11yOutline: formatA11yOutline,
     formatCompactA11ySnapshot: formatCompactA11ySnapshot,
-    canIgnoreAnimatedPlaceholderDrift: canIgnoreAnimatedPlaceholderDrift
+    canIgnoreAnimatedPlaceholderDrift: canIgnoreAnimatedPlaceholderDrift,
+    normalizeAllowedDomains: normalizeAllowedDomains,
+    domainAllowed: domainAllowed,
+    maskSecretsForModel: maskSecretsForModel,
+    resolveSecretPlaceholder: resolveSecretPlaceholder,
+    siteApprovalDecision: siteApprovalDecision,
+    recipeKey: recipeKey, makeRecipe: makeRecipe,
+    pruneRecipes: pruneRecipes, findRecipe: findRecipe,
+    matchRecipeStep: matchRecipeStep,
+    actionabilityDecision: actionabilityDecision,
+    rectStable: rectStable, snapshotDiff: snapshotDiff,
+    redactSnapshotText: redactSnapshotText
   };
 })();
 
