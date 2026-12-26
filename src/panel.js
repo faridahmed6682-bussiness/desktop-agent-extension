@@ -5300,6 +5300,11 @@ if (typeof globalThis !== 'undefined') {
      * allowlist = blocked before goBack. */
     var visitedUrls = [];
     var prevSnapshotForDiff = null;
+    /* Last snapshot actually sent to the model + delta run
+     * length: rrweb-style delta sends only changed elements
+     * against it; a full aria snapshot resets the counter. */
+    var prevSentSnapshot = null;
+    var stepsSinceFullSnapshot = 0;
     var startSignature = '';
     var currentStep = 0;
     var runOutcome = 'finished';
@@ -6012,6 +6017,31 @@ if (typeof globalThis !== 'undefined') {
             if (recipeResolved.ok) {
               action = recipeResolved.action;
               laneName = 'recipe';
+              if (recipeResolved.healed) {
+                /* Self-heal: an alternative locator matched
+                 * when the primary did not. Promote it in the
+                 * stored recipe so the next replay tries the
+                 * working locator first. */
+                var healedStep = Logic.promoteRecipeLocator(
+                  recipeReplay.steps[recipeReplayIndex],
+                  recipeResolved.locatorIndex);
+                recipeReplay.steps[recipeReplayIndex] = healedStep;
+                var healKey = recipeReplay.key;
+                var healIdx = recipeReplayIndex;
+                state.recipes = (state.recipes || []).map(function (r) {
+                  if (r.key !== healKey) return r;
+                  var steps = r.steps.slice();
+                  steps[healIdx] = healedStep;
+                  return Object.assign({}, r, { steps: steps });
+                });
+                state.recipes = Logic.pruneRecipes(
+                  state.recipes, Date.now());
+                storageSet({ baRecipes: state.recipes })
+                  .catch(function () {});
+                log('recipe self-heal: বিকল্প locator (' +
+                  recipeResolved.via + ') দিয়ে মিলেছে — ' +
+                  'পরের বারের জন্য সেটাই আগে রাখা হলো।', 'step');
+              }
             } else {
               log('recipe-এর locator মিলছে না (' +
                 recipeResolved.reason + ') — মডেল দিয়ে এগোচ্ছি।',
@@ -6059,6 +6089,26 @@ if (typeof globalThis !== 'undefined') {
                   Logic.domainAllowed(t.url, state.allowedDomains);
               }), tab.id, panelUrlNow);
           } catch (tabListErr) {}
+          /* Speed layer: Playwright-style aria snapshot by
+           * default (compactA11y setting), and when only a
+           * small part of the page changed since the snapshot
+           * the model last saw, an rrweb-style delta of just
+           * the changed elements (stable refs). Customer
+           * pages, URL/dialog changes and every
+           * DELTA_MAX_STEPS steps force a full snapshot. */
+          var useDelta = !!state.compactA11y &&
+            Logic.shouldSendDelta(prevSentSnapshot, snapshot, {
+              stepsSinceFull: stepsSinceFullSnapshot });
+          var snapshotText = useDelta
+            ? Logic.formatSnapshotDelta(prevSentSnapshot, snapshot)
+            : Logic.formatSnapshot(snapshot, {
+                unchanged: unchanged,
+                aria: !!state.compactA11y,
+                compact: false
+              });
+          prevSentSnapshot = snapshot;
+          stepsSinceFullSnapshot = useDelta
+            ? stepsSinceFullSnapshot + 1 : 0;
           var messages = Logic.buildMessages({
             goal: goal,
             history: correctionContext
@@ -6068,10 +6118,7 @@ if (typeof globalThis !== 'undefined') {
             notice: notice,
             openTabsText: openTabsText,
             researchNotesText: Logic.formatResearchNotes(researchNotes),
-            snapshotText: Logic.formatSnapshot(snapshot, {
-              unchanged: unchanged,
-              compact: !!state.compactA11y
-            }),
+            snapshotText: snapshotText,
             imageDataUrl: capUrl
           });
           notice = '';
@@ -6839,6 +6886,12 @@ if (typeof globalThis !== 'undefined') {
               role: target ? target.role || '' : '',
               tag: target ? target.tag || '' : '',
               context: target ? target.contextLabel || '' : '',
+              /* Selenium IDE-style alternative locators for
+               * self-heal; buildAlternativeLocators returns []
+               * for secret/customer targets and drops dynamic
+               * or personal locator values. */
+              locators: target
+                ? Logic.buildAlternativeLocators(target) : [],
               submit: !!action.submit,
               consequential: !!(target &&
                 (Logic.isConsequentialElement(target) ||

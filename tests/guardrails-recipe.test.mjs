@@ -98,7 +98,8 @@ test('recipe: start URL saved, expiry enforced, placeholders replay', () => {
   const els = [{ ref: 5, tag: 'input', type: 'search',
     role: 'textbox', label: 'Search' }];
   assert.deepEqual(Logic.resolveRecipeStep(r.steps[0], els, inputs.values, 0),
-    { ok: true, action: { a: 'type', ref: 5, text: 'shoes', submit: false } });
+    { ok: true, via: 'role-name', healed: false, locatorIndex: 0,
+      action: { a: 'type', ref: 5, text: 'shoes', submit: false } });
   assert.equal(Logic.resolveRecipeStep(r.steps[0], els, {}, 0).reason,
     'unresolved-placeholder');
   assert.equal(Logic.resolveRecipeStep(r.steps[0],
@@ -115,7 +116,8 @@ test('recipe step matching: exactly one locator match or stale', () => {
     { ref: 2, role: 'button', tag: 'button', label: 'Save', contextLabel: 'Billing' }];
   assert.deepEqual(Logic.matchRecipeStep(
     { a: 'click', label: 'Save', role: 'button', context: 'Billing' }, els),
-    { ok: true, ref: 2 });
+    { ok: true, ref: 2, via: 'role-name', healed: false,
+      locatorIndex: 0 });
   assert.equal(Logic.matchRecipeStep({ a: 'click', label: 'Save' }, els).ok, false);
   assert.equal(Logic.matchRecipeStep({ a: 'click', label: 'Missing' }, els).reason, 'not-found');
 });

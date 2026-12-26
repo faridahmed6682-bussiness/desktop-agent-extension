@@ -3109,6 +3109,299 @@ var Logic = (function () {
     return customerPage ? '[hidden]' : redactCustomerText(title || '');
   }
 
+  /* Accessible name/description (clean-room, W3C accName order —
+   * no dom-accessibility-api code copied): aria-labelledby >
+   * aria-label > native labelling (label/legend/figcaption/
+   * caption, img alt, button-input value) > name-from-content
+   * roles > placeholder (text-entry only) > title. content.js
+   * gathers the raw parts from the DOM; this pure decision is
+   * what the tests pin. An explicitly empty alt (decorative
+   * image) yields an empty name and never falls through to
+   * title, exactly as assistive tech treats it. */
+  var NAME_FROM_CONTENT_ROLES = { button: 1, link: 1, heading: 1,
+    option: 1, tab: 1, menuitem: 1, menuitemcheckbox: 1,
+    menuitemradio: 1, treeitem: 1, cell: 1, columnheader: 1,
+    rowheader: 1, tooltip: 1 };
+  function computeAccessibleName(parts) {
+    parts = parts || {};
+    var labelledby = (Array.isArray(parts.labelledby)
+      ? parts.labelledby : []).map(function (t) {
+        return cleanText(t, 300);
+      }).filter(Boolean);
+    if (labelledby.length) {
+      return { name: cleanText(labelledby.join(' '), 300),
+        source: 'aria-labelledby' };
+    }
+    var ariaLabel = cleanText(parts.ariaLabel, 300);
+    if (ariaLabel) return { name: ariaLabel, source: 'aria-label' };
+    var tag = String(parts.tag || '').toLowerCase();
+    var type = String(parts.type || '').toLowerCase();
+    if (tag === 'img' || (tag === 'input' && type === 'image')) {
+      if (parts.altPresent) {
+        return { name: cleanText(parts.alt, 300), source: 'alt' };
+      }
+    }
+    var nativeLabel = cleanText(parts.nativeLabel, 300);
+    if (nativeLabel) return { name: nativeLabel, source: 'native-label' };
+    if (tag === 'input' &&
+        /^(button|submit|reset)$/.test(type) &&
+        cleanText(parts.value, 120)) {
+      return { name: cleanText(parts.value, 120), source: 'value' };
+    }
+    var role = sanitizeRole(parts.role, parts.tag);
+    if ((NAME_FROM_CONTENT_ROLES[role] || tag === 'summary' ||
+        tag === 'button' || tag === 'a') &&
+        cleanText(parts.contentText, 300)) {
+      return { name: cleanText(parts.contentText, 300),
+        source: 'content' };
+    }
+    if (/^(textbox|searchbox|combobox|spinbutton)$/.test(role) &&
+        cleanText(parts.placeholder, 200)) {
+      return { name: cleanText(parts.placeholder, 200),
+        source: 'placeholder' };
+    }
+    if (cleanText(parts.title, 200)) {
+      return { name: cleanText(parts.title, 200), source: 'title' };
+    }
+    return { name: '', source: 'none' };
+  }
+  /* Description: aria-describedby > aria-description > title
+   * (only when title was not already consumed as the name). */
+  function computeAccessibleDescription(parts, nameSource) {
+    parts = parts || {};
+    var describedby = (Array.isArray(parts.describedby)
+      ? parts.describedby : []).map(function (t) {
+        return cleanText(t, 300);
+      }).filter(Boolean);
+    if (describedby.length) {
+      return { description: cleanText(describedby.join(' '), 300),
+        source: 'aria-describedby' };
+    }
+    if (cleanText(parts.ariaDescription, 300)) {
+      return { description: cleanText(parts.ariaDescription, 300),
+        source: 'aria-description' };
+    }
+    if (nameSource !== 'title' && cleanText(parts.title, 200)) {
+      return { description: cleanText(parts.title, 200),
+        source: 'title' };
+    }
+    return { description: '', source: 'none' };
+  }
+
+  /* One value-visibility decision for every snapshot format, so
+   * the Playwright-style, compact and verbose renderings can
+   * never drift apart on what leaks: secret/sensitive/shop-
+   * filled/customer-page/auth-page field values are hidden, and
+   * a bare 4-8 digit field value is treated as a code. */
+  function snapshotValueState(el, customerPage, authPage) {
+    el = el || {};
+    if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
+        el.shopFilled || (customerPage &&
+          ((el.value != null && el.value !== '') || isInputLike(el) ||
+           isChoiceElement(el) || el.role === 'listbox' ||
+           String(el.tag || '').toLowerCase() === 'select')) ||
+        (authPage && isInputLike(el))) {
+      return { hidden: true, text: '' };
+    }
+    if (el.value != null && el.value !== '') {
+      var v = String(el.value);
+      if (new RegExp('^' + digitSeqSrc(true) + '$').test(v.trim()) &&
+          digitCount(v) >= 4 && digitCount(v) <= 8 && isInputLike(el)) {
+        return { hidden: true, text: '' };
+      }
+      return { hidden: false, text: v };
+    }
+    return { hidden: false, text: '' };
+  }
+  function snapshotValueSuffix(el, customerPage, authPage,
+      elSecretCtx, maxLen) {
+    var st = snapshotValueState(el, customerPage, authPage);
+    if (st.hidden) return ' val=(hidden)';
+    if (st.text) {
+      return ' val="' + escapeQuoted(redactSnapshotText(
+        cleanText(st.text, maxLen), elSecretCtx)) + '"';
+    }
+    return '';
+  }
+  function elementSecretContext(el, secretContext) {
+    return secretContext || SECRET_CONTEXT_RE.test(
+      [(el && el.labelFull) || (el && el.label) || '',
+        (el && el.accName) || '', (el && el.ariaLabel) || '',
+        (el && el.title) || '', (el && el.alt) || '',
+        (el && el.placeholder) || ''].join(' '));
+  }
+  function displayNameOf(el) {
+    return String((el && el.accName) || (el && el.label) ||
+      (el && el.placeholder) || (el && el.ariaLabel) ||
+      (el && el.title) || (el && el.alt) || '');
+  }
+
+  /* Playwright-style accessibility snapshot (clean-room format):
+   * a YAML-like tree, `- role "accessible name" [ref=eN] [state]`,
+   * link targets and select options as nested lines, duplicate
+   * names disambiguated by their labelled container group. The
+   * ref is the same stable ref the action JSON uses ("@eN"/N).
+   * Every redaction the other formats apply applies here too. */
+  function ariaStateMarks(el, hideChoice) {
+    var marks = [];
+    if (el.disabled) marks.push('[disabled]');
+    if (el.checked && !hideChoice) marks.push('[checked]');
+    if (el.selected && !hideChoice) marks.push('[selected]');
+    if (el.expanded === true) marks.push('[expanded]');
+    if (el.expanded === false) marks.push('[collapsed]');
+    if (el.pressed && !hideChoice) marks.push('[pressed]');
+    if (el.required) marks.push('[required]');
+    if (el.readOnly) marks.push('[readonly]');
+    if (el.level >= 1 && el.level <= 6) {
+      marks.push('[level=' + Math.floor(el.level) + ']');
+    }
+    return marks.length ? ' ' + marks.join(' ') : '';
+  }
+  function ariaElementLines(el, ctx, indent) {
+    var elSecretCtx = elementSecretContext(el, ctx.secretContext);
+    var role = sanitizeRole(el.role, el.tag);
+    var name = redactSnapshotText(cleanText(
+      snapshotLabelForModel(el, displayNameOf(el), ctx.customerPage),
+      80), elSecretCtx);
+    var line = indent + '- ' + role + ' "' + escapeQuoted(name) +
+      '" [ref=e' + el.ref + ']' +
+      ariaStateMarks(el, ctx.customerPage || el.shopFilled);
+    var val = snapshotValueState(el, ctx.customerPage, ctx.authPage);
+    var lines = [];
+    if (val.hidden && (/^(textbox|searchbox|combobox|spinbutton|listbox)$/
+          .test(role) ||
+        String(el.tag || '').toLowerCase() === 'select' ||
+        String(el.tag || '').toLowerCase() === 'textarea')) {
+      line += ' [value hidden]';
+    } else if (val.text && role !== 'button' && role !== 'link') {
+      line += ': "' + escapeQuoted(redactSnapshotText(
+        cleanText(val.text, 48), elSecretCtx)) + '"';
+    }
+    if (!ctx.unchanged && el.placeholder &&
+        el.accNameSource !== 'placeholder' &&
+        cleanText(el.placeholder, 60) !== cleanText(name, 60)) {
+      line += ' [placeholder="' + escapeQuoted(redactSnapshotText(
+        cleanText(snapshotLabelForModel(el, el.placeholder,
+          ctx.customerPage), 48), elSecretCtx)) + '"]';
+    }
+    if (!ctx.unchanged &&
+        (((el.href || el.ancestorHref) && role === 'link') ||
+         (el.options && el.options.length))) line += ':';
+    lines.push(line);
+    if (!ctx.unchanged && (el.href || el.ancestorHref) &&
+        role === 'link') {
+      var shortUrl = compactHref(el.href || el.ancestorHref, ctx.url);
+      if (shortUrl) {
+        lines.push(indent + '  - /url: ' + escapeUrlBrackets(shortUrl));
+      }
+    }
+    if (!ctx.unchanged && el.options && el.options.length) {
+      el.options.slice(0, 10).forEach(function (o) {
+        lines.push(indent + '  - option "' + escapeQuoted(
+          redactSnapshotText(cleanText(
+            o.label != null ? o.label : o, 40), ctx.secretContext)) +
+          '"' + (o.selected && !ctx.customerPage && !el.shopFilled
+            ? ' [selected]' : ''));
+      });
+    }
+    return lines;
+  }
+  function snapshotContext(snapshot, elements) {
+    var customerPage = snapshotHasCustomerData(snapshot);
+    return {
+      customerPage: customerPage,
+      secretContext: customerPage ||
+        elements.some(function (e) {
+          return e.secret || isSecretElement(e);
+        }) || ((snapshot.safetyElements || []).some(function (e) {
+          return isSecretElement(e);
+        })),
+      authPage: isAuthishPath(snapshot.url || ''),
+      url: snapshot.url || ''
+    };
+  }
+  function formatAriaSnapshot(snapshot, opts) {
+    opts = opts || {};
+    snapshot = snapshot || {};
+    var elements = (snapshot.elements || []).slice(0, MAX_REFS);
+    var ctx = snapshotContext(snapshot, elements);
+    ctx.unchanged = !!opts.unchanged;
+    var lines = [];
+    lines.push('URL: ' + escapeUrlBrackets(redactUrl(snapshot.url || '')));
+    lines.push('- document "' + escapeQuoted(redactSnapshotText(
+      cleanText(snapshotTitleForModel(snapshot.title,
+        ctx.customerPage), 100), ctx.secretContext)) + '":');
+    if (ctx.customerPage) {
+      lines.push('  শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ — ঘরের মান, ' +
+        'বাছাই, পেজের লেখা ও স্ক্রিনশট মডেলে পাঠানো হয়নি।');
+    }
+    if (snapshot.dialog) lines.push('  - dialog [open]:');
+    var baseIndent = snapshot.dialog ? '    ' : '  ';
+    if (!opts.unchanged && !ctx.customerPage) {
+      (snapshot.outline || []).slice(0, 10).forEach(function (node) {
+        if (!node) return;
+        var r = sanitizeRole(node.role, node.tag);
+        var t = redactSnapshotText(cleanText(node.text || '', 60),
+          ctx.secretContext);
+        var lvl = node.level >= 1 && node.level <= 6
+          ? ' [level=' + Math.floor(node.level) + ']' : '';
+        if (t || r === 'heading' || r === 'alert' || r === 'status') {
+          lines.push(baseIndent + '- ' + r + ' "' +
+            escapeQuoted(t) + '"' + lvl);
+        }
+      });
+    }
+    /* Consecutive elements sharing a labelled container nest
+     * under it (order preserved); the container name is what
+     * disambiguates duplicate "Save"/"Delete" buttons. */
+    var i = 0;
+    while (i < elements.length) {
+      var el = elements[i];
+      var group = !ctx.customerPage && el.contextLabel
+        ? cleanText(el.contextLabel, 48) : '';
+      if (group) {
+        var j = i;
+        var groupLines = [];
+        while (j < elements.length &&
+            cleanText(elements[j].contextLabel || '', 48) === group) {
+          groupLines = groupLines.concat(ariaElementLines(
+            elements[j], ctx, baseIndent + '  '));
+          j++;
+        }
+        if (j - i > 1) {
+          lines.push(baseIndent + '- group "' + escapeQuoted(
+            redactSnapshotText(group, ctx.secretContext)) + '":');
+          lines = lines.concat(groupLines);
+          i = j;
+          continue;
+        }
+      }
+      lines = lines.concat(ariaElementLines(el, ctx, baseIndent));
+      i++;
+    }
+    (snapshot.iframes || []).forEach(function (f) {
+      var fctx = ctx.secretContext ||
+        SECRET_CONTEXT_RE.test(String(f.title || '') + ' ' +
+          String(f.src || ''));
+      lines.push(baseIndent + '- iframe "' + escapeQuoted(
+        redactSnapshotText(cleanText(ctx.customerPage ? '[hidden]'
+          : redactCustomerText(f.title || '') ||
+            redactUrl(f.src || '') || 'embedded frame', 60), fctx)) +
+        '"' + (f.crossOrigin ? ' [cross-origin]' : ''));
+    });
+    var omitted = snapshot.omitted || 0;
+    if ((snapshot.elements || []).length > MAX_REFS) {
+      omitted += (snapshot.elements.length - MAX_REFS);
+    }
+    if (omitted > 0) lines.push('  (+' + omitted + 'টি উপাদান বাদ)');
+    if (!opts.unchanged && snapshot.excerpt && !ctx.customerPage) {
+      lines.push(baseIndent + '- text: ' + escapeBrackets(
+        redactSnapshotText(cleanText(snapshot.excerpt, 600),
+          ctx.secretContext)));
+    }
+    return lines.join('\n');
+  }
+
   function formatCompactA11ySnapshot(snapshot, opts) {
     opts = opts || {};
     snapshot = snapshot || {};
@@ -3146,22 +3439,8 @@ var Logic = (function () {
         (!customerPage && dupLabel && el.contextLabel
           ? ' in "' + escapeQuoted(redactSnapshotText(
               cleanText(el.contextLabel, 40), elSecretCtx)) + '"' : '');
-      if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
-          el.shopFilled || (customerPage &&
-            ((el.value != null && el.value !== '') || isInputLike(el) ||
-             isChoiceElement(el) || el.role === 'listbox' ||
-             String(el.tag || '').toLowerCase() === 'select')) ||
-          (authPage && isInputLike(el))) {
-        line += ' val=(hidden)';
-      } else if (el.value != null && el.value !== '') {
-        var v = String(el.value);
-        if (new RegExp('^' + digitSeqSrc(true) + '$').test(v.trim()) &&
-            digitCount(v) >= 4 && digitCount(v) <= 8 && isInputLike(el)) {
-          line += ' val=(hidden)';
-        } else {
-          line += ' val="' + escapeQuoted(redactSnapshotText(cleanText(v, 32), elSecretCtx)) + '"';
-        }
-      }
+      line += snapshotValueSuffix(el, customerPage, authPage,
+        elSecretCtx, 32);
       if (!opts.unchanged && el.options && el.options.length) {
         line += ' opts=[' + el.options.slice(0, 10).map(function (o) {
           return '"' + escapeQuoted(redactSnapshotText(cleanText(o.label != null ? o.label : o, 24),
@@ -3192,6 +3471,7 @@ var Logic = (function () {
 
   function formatSnapshot(snapshot, opts) {
     opts = opts || {};
+    if (opts.aria) return formatAriaSnapshot(snapshot, opts);
     if (opts.compact) return formatCompactA11ySnapshot(snapshot, opts);
     snapshot = snapshot || {};
     var elements = (snapshot.elements || []).slice(0, MAX_REFS);
@@ -3238,23 +3518,8 @@ var Logic = (function () {
         (!customerPage && dupLabel && el.contextLabel
           ? ' in "' + escapeQuoted(redactSnapshotText(
               cleanText(el.contextLabel, 40), elSecretCtx)) + '"' : '');
-      if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
-          el.shopFilled || (customerPage &&
-            ((el.value != null && el.value !== '') || isInputLike(el) ||
-             isChoiceElement(el) || el.role === 'listbox' ||
-             String(el.tag || '').toLowerCase() === 'select')) ||
-          (authPage && isInputLike(el))) line += ' val=(hidden)';
-      else if (el.value != null && el.value !== '') {
-        var v = String(el.value);
-        /* A bare 4-8 digit value in a field is treated as a code. */
-        if (new RegExp('^' + digitSeqSrc(true) + '$').test(v.trim()) &&
-            digitCount(v) >= 4 && digitCount(v) <= 8 && isInputLike(el)) {
-          line += ' val=(hidden)';
-        } else {
-          line += ' val="' + escapeQuoted(redactSnapshotText(cleanText(v, 40),
-            elSecretCtx)) + '"';
-        }
-      }
+      line += snapshotValueSuffix(el, customerPage, authPage,
+        elSecretCtx, 40);
       if (!opts.unchanged && el.options && el.options.length) {
         line += ' options=[' + el.options.slice(0, 20).map(function (o) {
           return '"' + escapeQuoted(redactSnapshotText(cleanText(o.label != null ? o.label : o, 40),
@@ -3904,7 +4169,7 @@ var Logic = (function () {
       historyText += '- ' + escapeUntrusted(redactSensitiveText(cleanText(s.summary || '', 160))) + '\n';
     });
     var system = [
-      'তুমি একটি ব্রাউজার এজেন্ট। প্রতিটি ধাপে পেজের অ্যাক্সেসিবিলিটি উপাদানের তালিকা পাবে, [N] বা @eN রেফারেন্সসহ।',
+      'তুমি একটি ব্রাউজার এজেন্ট। প্রতিটি ধাপে পেজের অ্যাক্সেসিবিলিটি উপাদানের তালিকা পাবে — Playwright-ধাঁচের `- role "নাম" [ref=eN]` লাইন, [N] বা @eN রেফারেন্সসহ। কোনো ধাপে শুধু বদলানো অংশ (delta) আসতে পারে; তখন বাকি উপাদান আগের [ref=eN] নম্বরেই আছে ধরে নাও।',
       'উত্তরে ঠিক একটি JSON দাও, আর কিছু নয়। কোনো ব্যাখ্যা, markdown বা code fence নয়।',
       'সম্ভাব্য action: {"a":"click","ref":N} (বা "@eN") {"a":"type","ref":N,"text":"...","submit":true/false}',
       '{"a":"scroll","dir":"down"|"up"} {"a":"navigate","url":"https://..."} {"a":"back"}',
@@ -6262,6 +6527,163 @@ var Logic = (function () {
       normalizeRecipeGoal(goal));
   }
   var RECIPE_PERSONAL_LABEL_RE = /(name|address|phone|mobile|nid|national id|passport|birth|father|mother|spouse|guardian|e-?mail|নাম|ঠিকানা|মোবাইল|ফোন|জন্ম|পিতা|মাতা|স্বামী|স্ত্রী|অভিভাবক|ইমেইল|এনআইডি|পাসপোর্ট)/i;
+  /* Selenium IDE-style alternative locators (clean-room): one
+   * recipe step carries several independent ways to find the
+   * same control — test id, id, name, role+accessible-name,
+   * label, placeholder, visible text, CSS path. Replay tries
+   * them in order; the first that matches EXACTLY ONE eligible
+   * element wins, and a win past the first locator is a
+   * self-heal (the winner is promoted for next time). Zero or
+   * ambiguous everywhere abandons the recipe to the model.
+   * Locator values pass the same personal/sensitive screens as
+   * recipe labels: a dynamic/token-like id, a personal label
+   * or a digit-heavy value is dropped, never persisted. */
+  var LOCATOR_KINDS = { testid: 1, id: 1, name: 1, 'role-name': 1,
+    label: 1, placeholder: 1, text: 1, css: 1 };
+  var LOCATOR_MAX = 8;
+  function locatorValueSafe(value, kind) {
+    var v = cleanText(value, kind === 'css' ? 220 : 120);
+    if (!v) return '';
+    if (hasSensitiveText(v) || SECRET_LABEL_RE.test(v) ||
+        RECIPE_PERSONAL_LABEL_RE.test(v) ||
+        textHasCustomerData(v) || digitCount(v) >= 6 ||
+        /@/.test(v) || /^[A-Za-z0-9_-]{32,}$/.test(v)) return '';
+    if (kind === 'testid' || kind === 'id' || kind === 'name') {
+      if (!/^[\w.:-]+$/.test(v)) return '';
+    }
+    if (kind === 'css') {
+      /* Only the shape content.js generates: tags, #id,
+       * :nth-of-type(n), child combinators. No attribute
+       * selectors, so no [value=...]/[href=...] can persist. */
+      if (!/^[a-z0-9\s>#.:()_+-]+$/i.test(v)) return '';
+    }
+    return v;
+  }
+  function sanitizeLocators(list) {
+    var out = [];
+    var seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (loc) {
+      if (out.length >= LOCATOR_MAX || !loc ||
+          typeof loc !== 'object' || !LOCATOR_KINDS[loc.kind]) return;
+      var clean = null;
+      if (loc.kind === 'role-name') {
+        var nm = locatorValueSafe(
+          redactCustomerText(redactSnapshotText(loc.name || '', true)),
+          'role-name');
+        if (!nm) return;
+        clean = { kind: 'role-name',
+          role: sanitizeRole(loc.role, loc.tag), name: nm };
+        if (loc.context) {
+          var ctx = locatorValueSafe(redactCustomerText(
+            redactSnapshotText(loc.context, true)), 'label');
+          if (!ctx) return;
+          clean.context = cleanText(ctx, 60);
+        }
+      } else {
+        var v = locatorValueSafe(
+          loc.kind === 'label' || loc.kind === 'placeholder' ||
+            loc.kind === 'text'
+            ? redactCustomerText(
+                redactSnapshotText(loc.value || '', true))
+            : loc.value, loc.kind);
+        if (!v) return;
+        clean = { kind: loc.kind, value: v };
+        if (loc.kind === 'label' && loc.role) {
+          clean.role = sanitizeRole(loc.role, loc.tag);
+        }
+      }
+      var key = JSON.stringify(clean);
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(clean);
+    });
+    return out;
+  }
+  function buildAlternativeLocators(el) {
+    el = el || {};
+    if (el.secret || el.shopFilled || isSecretElement(el) ||
+        customerFieldCategory(el)) return [];
+    var locs = [];
+    var push = function (loc) { if (loc) locs.push(loc); };
+    if (locatorValueSafe(el.testId, 'testid')) {
+      push({ kind: 'testid', value: cleanText(el.testId, 120) });
+    }
+    if (locatorValueSafe(el.id, 'id')) {
+      push({ kind: 'id', value: cleanText(el.id, 120) });
+    }
+    if (locatorValueSafe(el.name, 'name')) {
+      push({ kind: 'name', value: cleanText(el.name, 120) });
+    }
+    var accName = cleanText(el.accName || el.label || '', 120);
+    if (accName) {
+      push({ kind: 'role-name', role: sanitizeRole(el.role, el.tag),
+        name: accName,
+        context: el.contextLabel
+          ? cleanText(el.contextLabel, 60) : undefined });
+    }
+    var label = cleanText(el.label || '', 120);
+    if (label && label.toLowerCase() !== accName.toLowerCase()) {
+      push({ kind: 'label', value: label,
+        role: sanitizeRole(el.role, el.tag) });
+    }
+    if (el.placeholder &&
+        cleanText(el.placeholder, 120).toLowerCase() !==
+          accName.toLowerCase()) {
+      push({ kind: 'placeholder',
+        value: cleanText(el.placeholder, 120) });
+    }
+    var role = sanitizeRole(el.role, el.tag);
+    if (accName && /^(link|button|menuitem|tab)$/.test(role)) {
+      push({ kind: 'text', value: accName });
+    }
+    if (el.cssPath && locatorValueSafe(el.cssPath, 'css')) {
+      push({ kind: 'css', value: cleanText(el.cssPath, 220) });
+    }
+    return sanitizeLocators(locs);
+  }
+  function locatorMatches(loc, el) {
+    var eq = function (a, b) {
+      return cleanText(a, 160).toLowerCase() ===
+        cleanText(b, 160).toLowerCase();
+    };
+    switch (loc.kind) {
+      case 'testid': return !!el.testId && el.testId === loc.value;
+      case 'id': return !!el.id && el.id === loc.value;
+      case 'name': return !!el.name && el.name === loc.value;
+      case 'css': return !!el.cssPath && el.cssPath === loc.value;
+      case 'placeholder':
+        return !!el.placeholder && eq(el.placeholder, loc.value);
+      case 'label':
+        return (!loc.role ||
+            sanitizeRole(el.role, el.tag) === loc.role) &&
+          (eq(el.label, loc.value) || eq(el.accName, loc.value) ||
+            eq(el.placeholder, loc.value) ||
+            eq(el.ariaLabel, loc.value));
+      case 'text':
+        return /^(link|button|menuitem|tab)$/.test(
+            sanitizeRole(el.role, el.tag)) &&
+          (eq(el.accName, loc.value) || eq(el.label, loc.value));
+      case 'role-name':
+        return sanitizeRole(el.role, el.tag) === loc.role &&
+          (eq(el.label, loc.name) || eq(el.accName, loc.name) ||
+            eq(el.placeholder, loc.name)) &&
+          (!loc.context || eq(el.contextLabel, loc.context));
+      default: return false;
+    }
+  }
+  /* Self-heal bookkeeping: the winning locator moves to the
+   * front so the next replay tries it first. Pure: returns a
+   * new step, the stored recipe is rewritten by the caller. */
+  function promoteRecipeLocator(step, locatorIndex) {
+    if (!step || !Array.isArray(step.locators) ||
+        locatorIndex <= 0 || locatorIndex >= step.locators.length) {
+      return step;
+    }
+    var locs = step.locators.slice();
+    var winner = locs.splice(locatorIndex, 1)[0];
+    locs.unshift(winner);
+    return Object.assign({}, step, { locators: locs });
+  }
   function sanitizeRecipeStep(step, idx) {
     if (!step || typeof step !== 'object') return null;
     var a = String(step.a || '');
@@ -6292,6 +6714,20 @@ var Logic = (function () {
           RECIPE_PERSONAL_LABEL_RE.test(ctx) ||
           textHasCustomerData(ctx)) return null;
       out.context = ctx;
+    }
+    if (out.label && Array.isArray(step.locators)) {
+      var locs = sanitizeLocators(step.locators);
+      /* A click that was consequential by label stays rejected
+       * above; a text/role-name locator naming a payment/delete
+       * action is dropped so replay can never heal onto it. */
+      if (a === 'click') {
+        locs = locs.filter(function (loc) {
+          var t = loc.name || loc.value || '';
+          return !/(delete|payment|pay now|checkout|submit|send|publish|মুছ|পেমেন্ট|জমা|পাঠান)/i
+            .test(t);
+        });
+      }
+      if (locs.length) out.locators = locs;
     }
     if (a === 'type' || a === 'select') out.value = '{{input:' + idx + '}}';
     if (a === 'navigate') {
@@ -6435,32 +6871,62 @@ var Logic = (function () {
     });
     return { ok: missing.length === 0, values: values, missing: missing };
   }
-  /* Match a recipe step to exactly one snapshot element by locator;
-   * zero or multiple matches = recipe stale, never guess. A
-   * customer/secret field never matches. */
+  /* Match a recipe step to exactly one snapshot element. With
+   * alternative locators, each is tried in order and must match
+   * EXACTLY ONE eligible element; an ambiguous or missing
+   * locator falls through to the next (self-heal), and only
+   * when every locator fails is the recipe stale. A customer/
+   * secret/disabled field never matches any locator. Legacy
+   * steps without locators keep the old role+label+context
+   * exact match. */
   function matchRecipeStep(step, elements) {
     if (!step || (step.a !== 'click' && step.a !== 'type' &&
         step.a !== 'select')) return { ok: true, ref: null };
-    var want = cleanText(step.label || '', 80).toLowerCase();
-    var matches = (elements || []).filter(function (el) {
-      if (!el || el.disabled || el.secret || el.shopFilled ||
-          isSecretElement(el) || customerFieldCategory(el)) return false;
-      if (step.role && sanitizeRole(el.role, el.tag) !== step.role) {
-        return false;
-      }
-      var lab = cleanText(el.label || el.placeholder ||
-        el.ariaLabel || '', 80).toLowerCase();
-      if (lab !== want) return false;
-      if (step.context && cleanText(el.contextLabel || '', 60)
-          .toLowerCase() !== cleanText(step.context, 60).toLowerCase()) {
-        return false;
-      }
-      return true;
+    var eligible = (elements || []).filter(function (el) {
+      return el && !el.disabled && !el.secret && !el.shopFilled &&
+        !isSecretElement(el) && !customerFieldCategory(el);
     });
-    if (matches.length !== 1) {
-      return { ok: false, reason: matches.length ? 'ambiguous' : 'not-found' };
+    var locators;
+    if (Array.isArray(step.locators) && step.locators.length) {
+      locators = sanitizeLocators(step.locators);
+      if (!locators.length) return { ok: false, reason: 'not-found' };
+    } else if (step.role) {
+      locators = [{ kind: 'role-name', role: step.role,
+        name: cleanText(step.label || '', 80),
+        context: step.context || undefined }];
+    } else {
+      locators = [{ kind: 'label',
+        value: cleanText(step.label || '', 80) }];
+      if (step.context) {
+        var ctxWant = cleanText(step.context, 60).toLowerCase();
+        eligible = eligible.filter(function (el) {
+          return cleanText(el.contextLabel || '', 60)
+            .toLowerCase() === ctxWant;
+        });
+      }
     }
-    return { ok: true, ref: matches[0].ref };
+    var sawAmbiguous = false;
+    for (var i = 0; i < locators.length; i++) {
+      var loc = locators[i];
+      var matches = eligible.filter(function (el) {
+        if (!locatorMatches(loc, el)) return false;
+        /* Identity locators (id/name/testid/css) must never
+         * heal a benign recipe step onto a payment/delete
+         * control that reused the id or position: recipe steps
+         * are non-consequential by construction, so such a
+         * match is a different control, not a heal. */
+        if (/^(id|name|testid|css)$/.test(loc.kind) &&
+            isPaymentOrDeleteElement(el)) return false;
+        return true;
+      });
+      if (matches.length === 1) {
+        return { ok: true, ref: matches[0].ref, via: loc.kind,
+          healed: i > 0, locatorIndex: i };
+      }
+      if (matches.length > 1) sawAmbiguous = true;
+    }
+    return { ok: false,
+      reason: sawAmbiguous ? 'ambiguous' : 'not-found' };
   }
   /* One recipe step -> one executable action, or a reason the
    * recipe must be abandoned. Type/select placeholders resolve
@@ -6488,15 +6954,19 @@ var Logic = (function () {
     var matched = matchRecipeStep(step, elements);
     if (!matched.ok) return matched;
     if (step.a === 'click') {
-      return { ok: true, action: { a: 'click', ref: matched.ref } };
+      return { ok: true, via: matched.via, healed: matched.healed,
+        locatorIndex: matched.locatorIndex,
+        action: { a: 'click', ref: matched.ref } };
     }
     if (step.a === 'type' || step.a === 'select') {
       var v = inputValues && inputValues[stepIndex];
       if (typeof v !== 'string' || !v) {
         return { ok: false, reason: 'unresolved-placeholder' };
       }
-      return { ok: true, action: { a: 'type', ref: matched.ref,
-        text: v, submit: false } };
+      return { ok: true, via: matched.via, healed: matched.healed,
+        locatorIndex: matched.locatorIndex,
+        action: { a: 'type', ref: matched.ref,
+          text: v, submit: false } };
     }
     return { ok: false, reason: 'bad-step' };
   }
@@ -6547,6 +7017,140 @@ var Logic = (function () {
     });
     return { added: added, removed: removed, changed: changed,
       unchanged: !added.length && !removed.length && !changed.length };
+  }
+
+  /* rrweb-style DOM delta (clean-room): instead of resending
+   * the whole page every step, send only what changed since
+   * the snapshot the model last saw — added/changed elements
+   * as full aria lines, removed refs by number, plus the
+   * content script's mutation summary (counts and allowlisted
+   * attribute NAMES only; never text, never attribute values,
+   * so a customer value cannot ride the delta). Refs are
+   * stable per DOM node (content.js WeakMap), so an unchanged
+   * element keeps its [ref=eN] across steps. A full snapshot
+   * is forced on URL/dialog change, on any customer page, and
+   * every few steps, so the model's picture can never drift
+   * far from the page. */
+  var DELTA_MAX_STEPS = 5;
+  function snapshotDelta(prev, curr) {
+    var before = {}, after = {};
+    ((prev && prev.elements) || []).forEach(function (e) {
+      before[e.ref] = e;
+    });
+    ((curr && curr.elements) || []).forEach(function (e) {
+      after[e.ref] = e;
+    });
+    var added = [], removed = [], changed = [], unchanged = 0;
+    Object.keys(after).forEach(function (r) {
+      if (!(r in before)) added.push(after[r]);
+      else if ((before[r].fingerprint || '') !==
+          (after[r].fingerprint || '') ||
+          !!before[r].disabled !== !!after[r].disabled ||
+          !!before[r].checked !== !!after[r].checked) {
+        changed.push(after[r]);
+      } else unchanged++;
+    });
+    Object.keys(before).forEach(function (r) {
+      if (!(r in after)) removed.push(before[r]);
+    });
+    return { added: added, removed: removed, changed: changed,
+      unchangedCount: unchanged,
+      titleChanged: !prev || prev.title !== (curr && curr.title),
+      excerptChanged: !prev ||
+        (prev.excerpt || '') !== ((curr && curr.excerpt) || ''),
+      mutations: (curr && curr.mutations) || null };
+  }
+  function shouldSendDelta(prev, curr, opts) {
+    opts = opts || {};
+    if (!prev || !curr) return false;
+    if (!prev.url || prev.url !== curr.url) return false;
+    if (!!prev.dialog !== !!curr.dialog) return false;
+    /* Iframe set changes (a captcha/payment frame appearing)
+     * are not element deltas: force the full snapshot. */
+    var frameKey = function (snap) {
+      return (snap.iframes || []).map(function (f) {
+        return hashString(String(f.src || '') + '|' +
+          (f.crossOrigin ? 'x' : ''));
+      }).join(',');
+    };
+    if (frameKey(prev) !== frameKey(curr)) return false;
+    /* Customer pages always get the full masked snapshot: a
+     * delta against a pre-customer picture could re-expose
+     * what the mask now hides. */
+    if (snapshotHasCustomerData(prev) ||
+        snapshotHasCustomerData(curr)) return false;
+    if ((opts.stepsSinceFull || 0) >= DELTA_MAX_STEPS) return false;
+    var currCount = (curr.elements || []).length;
+    if (!currCount) return false;
+    var d = snapshotDelta(prev, curr);
+    var touched = d.added.length + d.changed.length +
+      d.removed.length;
+    return touched <= Math.max(10, Math.ceil(currCount * 0.4));
+  }
+  function mutationSummaryText(m) {
+    if (!m || typeof m !== 'object') return '';
+    var parts = [];
+    if (m.addedNodes) parts.push('+' + m.addedNodes + ' nodes');
+    if (m.removedNodes) parts.push('-' + m.removedNodes + ' nodes');
+    if (m.attributeChanges) {
+      var names = Object.keys(m.attributes || {}).slice(0, 6)
+        .filter(function (n) { return /^[a-z-]+$/.test(n); });
+      parts.push(m.attributeChanges + ' attribute changes' +
+        (names.length ? ' (' + names.join(',') + ')' : ''));
+    }
+    if (m.textChanges) parts.push(m.textChanges + ' text changes');
+    if (m.truncated) parts.push('more changes truncated');
+    return parts.join(', ');
+  }
+  function formatSnapshotDelta(prev, curr, opts) {
+    opts = opts || {};
+    curr = curr || {};
+    /* Fail safe inside the formatter too: a customer page is
+     * never delta-rendered, whatever the caller decided. */
+    if (!prev || snapshotHasCustomerData(prev) ||
+        snapshotHasCustomerData(curr)) {
+      return formatAriaSnapshot(curr, opts);
+    }
+    var elements = (curr.elements || []).slice(0, MAX_REFS);
+    var ctx = snapshotContext(curr, elements);
+    ctx.unchanged = false;
+    var d = snapshotDelta(prev, curr);
+    var lines = [];
+    lines.push('URL: ' + escapeUrlBrackets(redactUrl(curr.url || '')));
+    lines.push('পেজের বদলানো অংশটুকুই (delta) — বাকি ' +
+      d.unchangedCount + 'টি উপাদান আগের [ref=eN] নম্বরেই আছে:');
+    var mut = mutationSummaryText(d.mutations);
+    if (mut) lines.push('- DOM mutations: ' + mut);
+    if (d.titleChanged) {
+      lines.push('- document "' + escapeQuoted(redactSnapshotText(
+        cleanText(snapshotTitleForModel(curr.title, false), 100),
+        ctx.secretContext)) + '"');
+    }
+    d.added.forEach(function (el) {
+      ariaElementLines(el, ctx, '  ').forEach(function (l, idx) {
+        lines.push(idx === 0 ? l + ' [added]' : l);
+      });
+    });
+    d.changed.forEach(function (el) {
+      ariaElementLines(el, ctx, '  ').forEach(function (l, idx) {
+        lines.push(idx === 0 ? l + ' [changed]' : l);
+      });
+    });
+    d.removed.forEach(function (el) {
+      var elSecretCtx = elementSecretContext(el, ctx.secretContext);
+      lines.push('  - ' + sanitizeRole(el.role, el.tag) + ' "' +
+        escapeQuoted(redactSnapshotText(cleanText(
+          snapshotLabelForModel(el, displayNameOf(el), false), 60),
+          elSecretCtx)) + '" [ref=e' + el.ref + '] [removed]');
+    });
+    if (!d.added.length && !d.changed.length && !d.removed.length) {
+      lines.push('  (কোনো উপাদান বদলায়নি)');
+    }
+    if (d.excerptChanged && curr.excerpt) {
+      lines.push('  - text: ' + escapeBrackets(redactSnapshotText(
+        cleanText(curr.excerpt, 600), ctx.secretContext)));
+    }
+    return lines.join('\n');
   }
 
 
@@ -6732,6 +7336,18 @@ var Logic = (function () {
     resolveRecipeStep: resolveRecipeStep,
     actionabilityDecision: actionabilityDecision,
     rectStable: rectStable, snapshotDiff: snapshotDiff,
+    computeAccessibleName: computeAccessibleName,
+    computeAccessibleDescription: computeAccessibleDescription,
+    formatAriaSnapshot: formatAriaSnapshot,
+    snapshotValueState: snapshotValueState,
+    buildAlternativeLocators: buildAlternativeLocators,
+    sanitizeLocators: sanitizeLocators,
+    promoteRecipeLocator: promoteRecipeLocator,
+    snapshotDelta: snapshotDelta,
+    shouldSendDelta: shouldSendDelta,
+    formatSnapshotDelta: formatSnapshotDelta,
+    mutationSummaryText: mutationSummaryText,
+    DELTA_MAX_STEPS: DELTA_MAX_STEPS,
     redactSnapshotText: redactSnapshotText
   };
 })();
