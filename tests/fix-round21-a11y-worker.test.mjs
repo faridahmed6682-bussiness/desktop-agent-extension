@@ -57,7 +57,7 @@ test('content.js collectA11yOutline and panel compactA11y wiring', () => {
   assert.match(contentJs, /outline: customerDataPage \? \[\] : collectA11yOutline\(\)/);
   assert.match(panelHtml, /id="compactA11y" type="checkbox" checked/);
   assert.match(panelJs, /compactA11y: true,/);
-  assert.match(panelJs, /aria: !!state\.compactA11y/);
+  assert.match(panelJs, /compact: !!state\.compactA11y/);
 });
 
 test('worker supports --engine agent-browser with safe CLI execution and snapshot parsing', () => {

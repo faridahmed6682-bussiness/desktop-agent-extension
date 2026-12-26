@@ -9,7 +9,7 @@ const content = read('src/content.js');
 const inp = (o) => ({ tag: 'input', type: 'text', label: 'Enter', ...o });
 const base = { origin: 'https://a.com', currentUrl: 'https://a.com/page', siteModes: {} };
 const click = (target, mode = 'allow') => Logic.confirmationDecision(
-  { confirmPolicy: 'standard', action: { a: 'click', ref: 1 }, target, mode, ...base });
+  { action: { a: 'click', ref: 1 }, target, mode, ...base });
 const labelFor = (labelledControl, o = {}) =>
   ({ tag: 'label', type: '', label: 'Go', labelledControl, ...o });
 
@@ -248,7 +248,7 @@ test('query action= camelCase gates', () => {
       'makePayment', 'payInvoice']) {
     assert.equal(Logic.hasSensitiveActionQuery('/x?action=' + q), true, q);
     assert.equal(Logic.confirmationDecision(
-      { confirmPolicy: 'standard', action: { a: 'navigate', url: 'https://a.com/x?action=' + q },
+      { action: { a: 'navigate', url: 'https://a.com/x?action=' + q },
         mode: 'allow', origin: 'https://a.com', siteModes: {} }).confirm,
       true, 'navigate ' + q);
     assert.equal(click({ tag: 'a', label: 'Next',

@@ -50,6 +50,15 @@ const EXT_SHIM_JS = `'use strict';
     }
   }
 
+  function removeKey(key) {
+    delete memStore[key];
+    try {
+      globalThis.localStorage.removeItem(PREFIX + key);
+    } catch (e) {
+      /* fallback to in-memory store */
+    }
+  }
+
   function readAllKeys() {
     var out = {};
     for (var k in memStore) {
@@ -108,6 +117,18 @@ const EXT_SHIM_JS = `'use strict';
             for (var i = 0; i < keys.length; i++) {
               writeKey(keys[i], obj[keys[i]]);
             }
+          }
+          if (typeof cb === 'function') {
+            cb();
+            return undefined;
+          }
+          return Promise.resolve();
+        },
+        remove: function (keys, cb) {
+          api.runtime.lastError = null;
+          var list = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : []);
+          for (var i = 0; i < list.length; i++) {
+            removeKey(list[i]);
           }
           if (typeof cb === 'function') {
             cb();

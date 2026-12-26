@@ -33,7 +33,7 @@ test('P2 select/radio plan: fill placeholder, never overwrite manual', () => {
     { value: 'M', text: 'পুরুষ' },
     { value: 'F', text: 'Female' }
   ];
-  assert.deepEqual(Shop.planSelect(opts, 'Male'), { action: 'fill', index: 1, count: 1 });
+  assert.deepEqual(Shop.planSelect(opts, 'Male'), { action: 'fill', index: 1 });
   const manual = opts.map((o, i) => ({ ...o, selected: i === 2 }));
   assert.equal(Shop.planSelect(manual, 'Male').action, 'skip-existing');
   const siteDefault = [{ value: 'M', text: 'Male', selected: true }, { value: 'F', text: 'Female' }];
@@ -44,8 +44,7 @@ test('P2 select/radio plan: fill placeholder, never overwrite manual', () => {
     { value: 'general', label: 'General' },
     { value: 'ff', label: 'Freedom Fighter' }
   ];
-  assert.deepEqual(Shop.planChoiceGroup(radios, 'মুক্তিযোদ্ধা'),
-    { action: 'fill', index: 1, indices: [1], count: 1 });
+  assert.deepEqual(Shop.planChoiceGroup(radios, 'মুক্তিযোদ্ধা'), { action: 'fill', index: 1 });
   const checked = radios.map((o, i) => ({ ...o, checked: i === 0 }));
   assert.equal(Shop.planChoiceGroup(checked, 'Freedom Fighter').action, 'skip-existing');
   assert.equal(Shop.planChoiceGroup(radios, 'Tribal').action, 'no-match');

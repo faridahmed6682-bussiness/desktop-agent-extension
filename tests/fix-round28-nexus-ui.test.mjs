@@ -112,17 +112,17 @@ test('SSRF: mapped/link-local/multicast hosts are private', () => {
   assert.equal(Logic.isPublicHttpUrl('https://example.com/'), true);
 });
 
-test('UI: tabs, theme, pairing, guide, big mic, stop, tab_close_only default', () => {
+test('UI: tabs, theme, pairing, guide, big mic, stop, standard default', () => {
   const html = read('src/panel.html');
   for (const needle of ['data-mode-tab="browser"', 'data-mode-tab="coding"',
     'data-mode-tab="website"', 'id="theme-toggle"', 'id="pair-code"',
     'id="first-run-guide"', 'class="mic-big"', 'id="stop"',
-    'value="tab_close_only" selected', 'nexus-client.js']) {
+    'value="standard" selected', 'nexus-client.js']) {
     assert.ok(html.includes(needle), needle);
   }
   const panel = read('src/panel.js');
   for (const needle of ['askServerLane', 'runCoding', 'questionCard',
-    'stepTick', 'renderDiffCard', "confirmPolicy: 'tab_close_only'",
+    'stepTick', 'renderDiffCard', "confirmPolicy: 'standard'",
     'sessionApproveKey', "redirect: 'manual'", 'baVoiceConsentGranted']) {
     assert.ok(panel.includes(needle), needle);
   }

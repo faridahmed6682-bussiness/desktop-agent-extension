@@ -123,7 +123,7 @@ test('client DELETE after download, before OCR; failure is retryable', () => {
   const del = scanSrc.indexOf('deleteServer(myId, myTok).then', ready);
   const ocrCall = scanSrc.indexOf('ocr(image, myGen)', ready);
   assert.ok(ready !== -1 && del !== -1 && ocrCall !== -1 && del < ocrCall);
-  assert.match(scanSrc, /queuePendingDelete\(pendingDeletes, id, tok\)/);
+  assert.match(scanSrc, /pendingDelete = \{ id: id, tok: tok \}/);
   // cancel/supersede races: generation checks + orphan/late-image deletion
   assert.match(scanSrc, /var myGen = \+\+scanGen/);
   assert.match(scanSrc, /if \(d && d\.id\) deleteServer\(d\.id, tok\)/);

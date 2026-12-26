@@ -9,50 +9,6 @@ asset names always agree).
 ## [Unreleased]
 
 ### Added
-- Four speed/accuracy layers (all clean-room, no copied code):
-  Playwright-style accessibility snapshot
-  (`- button "নাম" [ref=eN] [state]`, grouped by labelled
-  container, link `/url:` and select options nested) as the
-  default model view; W3C accName-order accessible
-  name/description computation (aria-labelledby > aria-label >
-  native label/alt/value > name-from-content > placeholder >
-  title) gathered in the content script and decided by pure,
-  unit-tested logic; rrweb-style DOM delta — stable per-node
-  refs plus a counts-only mutation summary (allowlisted
-  attribute names, never text/values), so most steps send
-  only added/changed/removed elements (full snapshot forced
-  on URL/dialog/iframe change, on customer pages, and every
-  5 delta steps); Selenium IDE-style alternative locators per
-  recipe step (testid/id/name/role+name/label/placeholder/
-  text/CSS path) with self-heal — the first locator matching
-  exactly one eligible element wins, a healed winner is
-  promoted in the stored recipe, and identity locators can
-  never heal onto a payment/delete control. Secret fields
-  are still never filled, customer-page masking is unchanged
-  in every format, and the `tab_close_only` permission
-  default is untouched.
-
-### Changed
-- Confirmation policy default is now `tab_close_only`
-  (শুধু ট্যাব বন্ধে অনুমতি, বাকি সব অটো) — routine work
-  (click/type/submit/navigate/fetch/switch/back) no longer prompts
-  repeatedly, and the agent may open as many new tabs as needed
-  without asking, in every policy. Closing a tab always asks, in
-  every policy, agent-created tabs included; the card shows the
-  tab's title and redacted URL and is never session-approvable.
-  Existing installs migrate once: a stored `standard` (the old
-  default, indistinguishable from an explicit choice) becomes
-  `tab_close_only` and a versioned flag is written, after which
-  re-selecting `standard` in Settings sticks; stored
-  `delete_only`/`delete_payment` are kept. `delete_only`,
-  `delete_payment` and `standard` remain selectable. Hard blocks
-  stay blocks, never prompts, in every policy: per-site Block,
-  `allowed_domains`, private/credential fetch and new-tab URLs,
-  bad schemes, and secret fields (password/OTP/payment PIN are
-  never filled). The system prompt now encourages opening
-  parallel research tabs instead of discouraging `new_tab`.
-
-### Added
 - Computer-shop tools (🖥️ দোকান tab, `src/shop.js`): Bengali big-button UI,
   customer profiles stored only in local storage (consent-gated, masked
   list, delete), one-click application form fill on the active page
@@ -99,7 +55,7 @@ asset names always agree).
 - False "থামো" detection: tightened `Logic.classifyInterrupt` for polite
   negations ("প্লিজ থামো না", "থামো বলিনি"), UI/text mentions
   ("থামো বাটন খুঁজো", "থামো লেখা আছে"), and questions ("কখন থামো").
-- Red/unknown confirmation tiers
+- Default confirmation policy is now `standard`; red/unknown tiers
   are never session-approvable and yellow session approval is scoped
   to origin+action+reason+destination; untrusted-data delimiter
   injection escaped; `fetch_page` validates every redirect hop

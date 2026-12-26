@@ -506,60 +506,20 @@ if (typeof globalThis !== 'undefined') {
           sendResponse({ ok: false, error: 'unsupported' });
           return;
         }
-        /* captureVisibleTab shoots the ACTIVE tab of a window, not
-         * a named tab: without a tabId check, a tab switch between
-         * the panel's check and the capture would screenshot the
-         * wrong page (possibly the customer page) for the model.
-         * Require the expected tabId and verify that tab is the
-         * active one in its window immediately BEFORE and AFTER
-         * the capture; any mismatch discards the image. (A switch
-         * landing mid-capture and back inside the same instant
-         * cannot be fully excluded — the panel re-checks tabId /
-         * URL / active too — but the plain wrong-tab race is.) */
         var winId = typeof msg.windowId === 'number' ? msg.windowId : null;
-        var wantTabId = typeof msg.tabId === 'number' ? msg.tabId : null;
-        if (wantTabId == null || typeof api.tabs.query !== 'function' ||
-            typeof api.tabs.get !== 'function') {
-          sendResponse({ ok: false, error: 'wrong-tab' });
-          return;
-        }
-        var activeIsWanted = function (windowId) {
-          return Promise.resolve(api.tabs.query(
-            { active: true, windowId: windowId })).then(function (tabs) {
-            return !!(tabs && tabs.length === 1 &&
-              tabs[0].id === wantTabId && tabs[0].active === true);
+        try {
+          var capP = winId != null
+            ? api.tabs.captureVisibleTab(winId, { format: 'jpeg', quality: 60 })
+            : api.tabs.captureVisibleTab({ format: 'jpeg', quality: 60 });
+          Promise.resolve(capP).then(function (dataUrl) {
+            var ok = typeof dataUrl === 'string' && /^data:image\/(jpeg|png);base64,/.test(dataUrl);
+            sendResponse(ok ? { ok: true, dataUrl: dataUrl } : { ok: false, error: 'bad-capture' });
+          }).catch(function () {
+            sendResponse({ ok: false, error: 'capture-failed' });
           });
-        };
-        Promise.resolve(api.tabs.get(wantTabId)).then(function (tab) {
-          if (!tab || tab.active !== true ||
-              (winId != null && tab.windowId !== winId)) {
-            sendResponse({ ok: false, error: 'wrong-tab' });
-            return null;
-          }
-          var capWinId = winId != null ? winId : tab.windowId;
-          return activeIsWanted(capWinId).then(function (before) {
-            if (!before) {
-              sendResponse({ ok: false, error: 'wrong-tab' });
-              return null;
-            }
-            return Promise.resolve(api.tabs.captureVisibleTab(
-              capWinId, { format: 'jpeg', quality: 60 })
-            ).then(function (dataUrl) {
-              return activeIsWanted(capWinId).then(function (after) {
-                if (!after) {
-                  sendResponse({ ok: false, error: 'wrong-tab' });
-                  return;
-                }
-                var ok = typeof dataUrl === 'string' &&
-                  /^data:image\/(jpeg|png);base64,/.test(dataUrl);
-                sendResponse(ok ? { ok: true, dataUrl: dataUrl }
-                  : { ok: false, error: 'bad-capture' });
-              });
-            });
-          });
-        }).catch(function () {
+        } catch (e) {
           sendResponse({ ok: false, error: 'capture-failed' });
-        });
+        }
         return true;
       }
       if (msg.type === 'github-device-start' || msg.type === 'github-device-poll' || msg.type === 'github-device-status' || msg.type === 'github-device-cancel' || msg.type === 'github-api') {

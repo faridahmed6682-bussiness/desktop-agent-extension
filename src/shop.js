@@ -333,93 +333,36 @@
         tt.every(function (x) { return pt.indexOf(x) !== -1; });
     });
   }
-  /* Mirrors shop-plus.js isPlaceholderOption/planSelect/
-   * planChoiceGroup (canonical there; fillInPage below carries the
-   * same logic serialised into the page). Gov/Teletalk selects ship
-   * <option value="-1" selected>Select District</option>: a sentinel
-   * value (-1, or 0/empty with placeholder text) or placeholder text
-   * at ANY value is "nothing chosen yet" — never an existing choice,
-   * never a match target. A real option with value "0" and a real
-   * label (a district code) is NOT a placeholder. count = controls
-   * newly filled, so the filled tally is honest. */
   function isPlaceholderOption(o) {
     if (!o) return true;
-    var value = String(o.value == null ? '' : o.value).trim();
-    var raw = String(o.text != null ? o.text : (o.label || '')).trim();
-    var text = normChoice(raw);
-    if (value === '-1') return true;
+    var text = normChoice(o.text), value = normChoice(o.value);
     if (!text && !value) return true;
-    if (/^[-—–.]+$/.test(raw)) return true;
-    if (/(^| )(select|choose|please select|please choose)( |$)/.test(text) ||
-        /বেছে নিন|নির্বাচন করুন|বাছাই করুন/.test(text)) return true;
-    if ((value === '' || value === '0') && !text) return true;
-    return false;
+    if (/^(select|choose|please select|please choose|বেছে নিন|নির্বাচন করুন|--|—|-)$/.test(text)) return true;
+    return value === '' && /(select|choose|বেছে|নির্বাচন)/.test(text);
   }
   /* Never overwrite a manually chosen select/radio/checkbox value:
-   * a meaningful existing selection is skipped, not replaced.
-   * Duplicate matching options are ambiguous — never guess. */
+   * a meaningful existing selection is skipped, not replaced. */
   function planSelect(options, profileVal) {
     var opts = options || [];
     var sel = opts.filter(function (o) { return o && o.selected; })[0] || opts[0];
     if (sel && !isPlaceholderOption(sel) &&
-        (String(sel.value == null ? '' : sel.value).trim() ||
-         String(sel.text == null ? '' : sel.text).trim())) {
-      return { action: 'skip-existing', count: 0 };
+        (String(sel.value || '').trim() || String(sel.text || '').trim())) {
+      return { action: 'skip-existing' };
     }
-    var hits = [];
-    opts.forEach(function (o, i) {
-      if (!o || o.disabled || isPlaceholderOption(o)) return;
-      if (choiceMatches(profileVal, o.value, o.text)) hits.push(i);
-    });
-    if (hits.length === 1) return { action: 'fill', index: hits[0], count: 1 };
-    if (hits.length > 1) return { action: 'ambiguous', count: 0 };
-    return { action: 'no-match', count: 0 };
+    for (var i = 0; i < opts.length; i++) {
+      if (!opts[i] || opts[i].disabled || isPlaceholderOption(opts[i])) continue;
+      if (choiceMatches(profileVal, opts[i].value, opts[i].text)) return { action: 'fill', index: i };
+    }
+    return { action: 'no-match' };
   }
-  function planChoiceGroup(options, profileVal, type) {
-    var kind = (type && type.type) || type || 'radio';
+  function planChoiceGroup(options, profileVal) {
     var opts = options || [];
-    if (kind !== 'checkbox') {
-      if (opts.some(function (o) { return o && o.checked; })) {
-        return { action: 'skip-existing', count: 0 };
-      }
-      var rhits = [];
-      opts.forEach(function (o, i) {
-        if (!o || o.disabled) return;
-        if (choiceMatches(profileVal, o.value, o.label)) rhits.push(i);
-      });
-      if (rhits.length === 1) {
-        return { action: 'fill', index: rhits[0], indices: rhits, count: 1 };
-      }
-      if (rhits.length > 1) return { action: 'ambiguous', count: 0 };
-      return { action: 'no-match', count: 0 };
+    if (opts.some(function (o) { return o && o.checked; })) return { action: 'skip-existing' };
+    for (var i = 0; i < opts.length; i++) {
+      if (!opts[i] || opts[i].disabled) continue;
+      if (choiceMatches(profileVal, opts[i].value, opts[i].label)) return { action: 'fill', index: i };
     }
-    /* Checkbox: profile may name several boxes ("Freedom Fighter,
-     * Tribal" or an array). Fill every matching unchecked box,
-     * never uncheck anything, count only newly checked boxes; an
-     * already-checked matching box does not block the rest. */
-    var vals = Array.isArray(profileVal) ? profileVal
-      : String(profileVal || '').split(/[,;|]/);
-    vals = vals.map(function (v) { return String(v || '').trim(); })
-      .filter(Boolean);
-    if (!vals.length) return { action: 'no-match', count: 0 };
-    var indices = [], alreadyChecked = 0;
-    opts.forEach(function (o, i) {
-      if (!o || o.disabled) return;
-      var hit = vals.some(function (v) {
-        return choiceMatches(v, o.value, o.label);
-      });
-      if (!hit) return;
-      if (o.checked) alreadyChecked++; else indices.push(i);
-    });
-    if (indices.length) {
-      return { action: 'fill', index: indices[0], indices: indices,
-        count: indices.length, alreadyChecked: alreadyChecked };
-    }
-    if (alreadyChecked) {
-      return { action: 'skip-existing', count: 0,
-        alreadyChecked: alreadyChecked };
-    }
-    return { action: 'no-match', count: 0 };
+    return { action: 'no-match' };
   }
   /* Iframe host gate: customer data goes only to the exact host the
    * operator confirmed, its www twin, or a subdomain of that host
@@ -720,232 +663,8 @@
     });
   }
 
-  /* allowed_domains (mirror of logic.js domainAllowed): empty list =
-   * unrestricted; exact host or "*.domain" subdomains only; an
-   * invalid-only list fails closed. Shop form-fill must respect it:
-   * customer data never goes to a site outside the operator's list. */
-  function normalizeAllowedDomains(list) {
-    var out = [];
-    (Array.isArray(list) ? list : String(list || '').split(/[\s,]+/))
-      .forEach(function (raw) {
-        var d = String(raw || '').trim().toLowerCase()
-          .replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.$/, '');
-        if (!d || d === '*') return;
-        if (!/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) &&
-            !/^\d+\.\d+\.\d+\.\d+$/.test(d)) return;
-        if (out.indexOf(d) === -1 && out.length < 50) out.push(d);
-      });
-    return out;
-  }
-  function domainAllowed(url, allowedDomains) {
-    var rawCount = (Array.isArray(allowedDomains) ? allowedDomains
-      : String(allowedDomains || '').split(/[\s,]+/))
-      .filter(function (x) { return String(x || '').trim(); }).length;
-    var list = normalizeAllowedDomains(allowedDomains);
-    if (!rawCount) return true;
-    if (!list.length) return false;
-    var host;
-    try {
-      var du = new URL(String(url || ''));
-      if (du.protocol !== 'https:' && du.protocol !== 'http:') return false;
-      if (du.username || du.password) return false;
-      host = du.hostname.toLowerCase().replace(/\.$/, '');
-    } catch (e) { return false; }
-    if (!host) return false;
-    return list.some(function (d) {
-      if (d.indexOf('*.') === 0) {
-        var base = d.slice(2);
-        return host.length > base.length + 1 &&
-          host.slice(-(base.length + 1)) === '.' + base;
-      }
-      return host === d;
-    });
-  }
-
-  /* Two-customer mixing guard. Identity mismatch is the obvious
-   * case, but NON-identity leftovers mix just as silently: form
-   * holds customer A's father/DOB/address (identity boxes empty)
-   * and customer B's scan adds name/NID — no overlapping identity
-   * key, yet the merged profile is half A, half B. So:
-   *  - every profile/gov key present on both sides with a
-   *    different value is a conflict key;
-   *  - if both sides hold data but NO identity key matches, the
-   *    merge is unverified (['unverified']) — the UI asks the
-   *    operator to confirm same-customer before merging, or
-   *    clear/abort. An empty form or empty incoming never flags. */
-  var IDENTITY_KEYS = ['nid', 'birthReg', 'phone', 'email', 'name', 'nameBn'];
-  var CONFLICT_KEYS = PROFILE_FIELDS.map(function (f) { return f.key; })
-    .concat(GOV_PROFILE_KEYS.filter(function (k) {
-      return !PROFILE_FIELDS.some(function (f) { return f.key === k; });
-    }));
-  function normIdentity(key, v) {
-    var s = bnDigits(String(v || '')).trim().toLowerCase()
-      .replace(/[.,;:()[\]{}'"’]/g, ' ').replace(/\s+/g, ' ').trim();
-    if (key === 'nid' || key === 'birthReg' || key === 'phone') {
-      s = s.replace(/[\s-]/g, '').replace(/^\+880/, '0').replace(/^880(?=1)/, '0');
-    } else if (key === 'dob') {
-      var m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/) ||
-        s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-      if (m) {
-        var y = m[1].length === 4 ? m[1] : m[3];
-        var mo = m[1].length === 4 ? m[2] : m[2];
-        var d = m[1].length === 4 ? m[3] : m[1];
-        s = y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
-      }
-    } else if (key === 'gender' || key === 'religion' ||
-        key === 'marital' || key === 'blood' || key === 'quota') {
-      var canon = canonicalChoice(v);
-      if (canon) s = canon;
-    }
-    return s;
-  }
-  function customerConflict(form, incoming) {
-    var keys = [], identityMatch = false;
-    var formHas = false, incomingHas = false;
-    CONFLICT_KEYS.forEach(function (k) {
-      var a = normIdentity(k, form && form[k]);
-      var b = normIdentity(k, incoming && incoming[k]);
-      if (a) formHas = true;
-      if (b) incomingHas = true;
-      if (a && b && a !== b) keys.push(k);
-      if (a && b && a === b && IDENTITY_KEYS.indexOf(k) !== -1) {
-        identityMatch = true;
-      }
-    });
-    if (!keys.length && formHas && incomingHas && !identityMatch) {
-      return ['unverified'];
-    }
-    return keys;
-  }
-
-  /* New-PIN strength (set/change only; existing PINs still unlock).
-   * Rejects trivially guessable PINs: repeats (1111, 121212,
-   * 123123), pairs (1122, 2211), arithmetic runs (1234, 1357,
-   * 2468, 9753), keyboard walks (qwerty, asdf, zxcv, abcd),
-   * keypad columns (1470, 2580, 3690, 147258, 258369),
-   * common words with a digit tail/head (password1, abc123,
-   * qwerty123, letmein1), year PINs (1990, 2004), common
-   * words, whitespace (a PIN the
-   * operator cannot reproduce exactly), and near-constant PINs
-   * (1112, 1010 — two distinct characters at most). Bangla digits
-   * are normalised before the pattern checks (১২৩৪ = 1234).
-   * Under 6 chars is allowed only with the weak warning. */
-  function pinStrength(pin) {
-    var p = String(pin || '');
-    if (p.length < 4) return { ok: false, error: 'PIN কমপক্ষে ৪ অক্ষরের দিন।' };
-    if (/\s/.test(p)) return { ok: false, error: 'PIN-এ ফাঁকা জায়গা (space) রাখা যাবে না — অন্য PIN দিন।' };
-    var norm = bnDigits(p).toLowerCase();
-    var weakErr = { ok: false, error: 'এই PIN খুব সহজে অনুমান করা যায় — অন্য PIN দিন।' };
-    if (/^(.)\1+$/.test(norm)) return { ok: false, error: 'একই অঙ্ক বারবার (1111 ধরন) PIN হিসেবে চলবে না — অন্য PIN দিন।' };
-    var distinct = {};
-    norm.split('').forEach(function (c) { distinct[c] = 1; });
-    if (Object.keys(distinct).length <= 2) return weakErr;
-    /* Repeated block: 1212, 123123, 482482, ababab. */
-    for (var period = 1; period <= norm.length / 2; period++) {
-      if (norm.length % period === 0 &&
-          norm === norm.slice(0, period).repeat(norm.length / period)) {
-        return weakErr;
-      }
-    }
-    /* Paired repeats: 112233, aabbcc. */
-    if (norm.length % 2 === 0) {
-      var paired = true;
-      for (var pi = 0; pi < norm.length; pi += 2) {
-        if (norm[pi] !== norm[pi + 1]) paired = false;
-      }
-      if (paired) return weakErr;
-    }
-    if (/^\d+$/.test(norm)) {
-      /* Arithmetic progression: 1234, 1357, 2468, 4321, 9753. */
-      var step = Number(norm[1]) - Number(norm[0]);
-      if (step !== 0) {
-        var arith = true;
-        for (var i = 1; i < norm.length; i++) {
-          var diff = Number(norm[i]) - Number(norm[i - 1]);
-          /* 135790 wraps 9->0: progression modulo 10 counts too. */
-          if (diff !== step && ((diff % 10) + 10) % 10 !== ((step % 10) + 10) % 10) arith = false;
-        }
-        if (arith) return { ok: false, error: 'পরপর অঙ্কের PIN (1234 / 4321 ধরন) চলবে না — অন্য PIN দিন।' };
-      }
-      /* Birth/current year PINs. */
-      if (/^(19|20)\d\d$/.test(norm)) return weakErr;
-    }
-    /* Palindrome: 123321, 482284. */
-    if (norm === norm.split('').reverse().join('')) return weakErr;
-    /* Keyboard / alphabet walks, either direction. */
-    var walks = ['0123456789', 'abcdefghijklmnopqrstuvwxyz',
-      'qwertyuiop', 'asdfghjkl', 'zxcvbnm', '1qaz2wsx', 'qazwsxedc'];
-    for (var wi = 0; wi < walks.length; wi++) {
-      var walk = walks[wi];
-      var rev = walk.split('').reverse().join('');
-      if (walk.indexOf(norm) !== -1 || rev.indexOf(norm) !== -1) {
-        return weakErr;
-      }
-    }
-    var common = ['password', 'passw0rd', 'letmein', 'admin',
-      'welcome', 'iloveyou', 'monkey', 'dragon', 'football',
-      'sunshine', 'princess', 'bangladesh', 'dhaka', 'farid',
-      'munsi', '6969', '9696', '2000', '2024', '2025', '2026'];
-    if (common.indexOf(norm) !== -1) return weakErr;
-    /* Common word / walk with digits stuck on either end is the
-     * same guess: password1, password123, abc123, abcd1234,
-     * qwerty123, letmein1, 123abc. Strip the digit run and
-     * re-check the word part against the common list and the
-     * keyboard/alphabet walks. */
-    var wordPart = norm.replace(/^[0-9]+/, '').replace(/[0-9]+$/, '');
-    if (wordPart && wordPart !== norm && wordPart.length >= 3) {
-      if (common.indexOf(wordPart) !== -1) return weakErr;
-      for (var wj = 0; wj < walks.length; wj++) {
-        var wv = walks[wj];
-        if (wv.indexOf(wordPart) !== -1 ||
-            wv.split('').reverse().join('').indexOf(wordPart) !== -1) {
-          return weakErr;
-        }
-      }
-    }
-    /* Keypad columns: straight down/up a phone-keypad column
-     * (147, 258, 369 and reverses), the 0-bottom forms (1470,
-     * 2580, 3690), and column-after-column runs (147258,
-     * 258369, 741852). Any 4+ digit PIN that appears inside one
-     * of these column strings is a column walk. */
-    if (/^\d+$/.test(norm) && norm.length >= 4) {
-      var columns = ['147147147', '258258258', '369369369',
-        '741741741', '852852852', '963963963',
-        '147258369', '258369147', '369147258',
-        '741852963', '852963741', '963741852',
-        '963852741', '852741963', '741963852',
-        '1470', '2580', '3690', '7410', '8520', '9630',
-        '0741', '0852', '0963', '0147', '0258', '0369'];
-      for (var ci = 0; ci < columns.length; ci++) {
-        if (columns[ci].indexOf(norm) !== -1) return weakErr;
-      }
-      /* Column-after-column in any order/direction (147852,
-       * 741258): every 3-digit chunk is a keypad column. */
-      if (norm.length % 3 === 0) {
-        var triples = ['147', '258', '369', '741', '852', '963'];
-        var allCols = true;
-        for (var ti = 0; ti < norm.length; ti += 3) {
-          if (triples.indexOf(norm.slice(ti, ti + 3)) === -1) {
-            allCols = false;
-          }
-        }
-        if (allCols) return weakErr;
-      }
-    }
-    return { ok: true, weak: p.length < 6 };
-  }
-  /* Failed-unlock backoff: PBKDF2 already slows each guess; after
-   * repeated failures the unlock button itself waits. */
-  function unlockDelayMs(fails) {
-    if (!(fails >= 3)) return 0;
-    return Math.min(5 * 60 * 1000, 15000 * Math.pow(2, fails - 3));
-  }
-
   var api = {
     PROFILE_FIELDS: PROFILE_FIELDS, PHOTO_PRESETS: PHOTO_PRESETS, CHECKLISTS: CHECKLISTS,
-    domainAllowed: domainAllowed, normalizeAllowedDomains: normalizeAllowedDomains,
-    customerConflict: customerConflict, pinStrength: pinStrength,
-    unlockDelayMs: unlockDelayMs,
     isHumanStopField: isHumanStopField, matchField: matchField,
     hasBangla: hasBangla, valueFitsField: valueFitsField, explicitFieldKey: explicitFieldKey,
     descriptorParts: descriptorParts, nameScriptQualifier: nameScriptQualifier,
@@ -981,40 +700,6 @@
         var p = ext.storage.local.get(keys, function (v) { res((ext.runtime && ext.runtime.lastError) ? {} : (v || {})); });
         if (p && p.then) p.then(function (v) { res(v || {}); }, function () { res({}); });
       } catch (e) { res({}); }
-    });
-  }
-  /* allowed_domains read that FAILS CLOSED: a storage error (or a
-   * corrupt non-list value) must never look like "empty list =
-   * unrestricted" — that silently dropped the operator's domain
-   * restriction exactly when storage hiccuped. Resolves the raw
-   * stored value (array, string, or undefined when never set);
-   * rejects on any read failure. */
-  function allowedDomainsStrict() {
-    return new Promise(function (res, rej) {
-      if (!ext || !ext.storage || !ext.storage.local) {
-        return rej(new Error('allowed-domains-unreadable'));
-      }
-      var settled = false;
-      function done(v) {
-        if (settled) return; settled = true;
-        var val = v && v.allowedDomains;
-        if (val !== undefined && !Array.isArray(val) &&
-            typeof val !== 'string') {
-          return rej(new Error('allowed-domains-corrupt'));
-        }
-        res(val);
-      }
-      function fail() {
-        if (settled) return; settled = true;
-        rej(new Error('allowed-domains-unreadable'));
-      }
-      try {
-        var p = ext.storage.local.get(['allowedDomains'], function (v) {
-          if (ext.runtime && ext.runtime.lastError) return fail();
-          done(v || {});
-        });
-        if (p && p.then) p.then(function (v) { done(v || {}); }, fail);
-      } catch (e) { fail(); }
     });
   }
   function storageSet(obj) {
@@ -1103,40 +788,10 @@
       globalThis.__baShopProfilesLocked = locked;
     }
     ['shop-customer', 'shop-customer-save', 'shop-customer-delete',
-     'shop-form-fill', 'shop-consent', 'scan-apply', 'scan-start',
-     'scan-consent', 'scan-paste-run',
-     'shop-ocr-run', 'shop-ocr-file', 'shop-photo-download',
-     'shop-photo-sheet', 'shop-photo-make', 'shop-photo-file',
-     'shop-photo-preset', 'shop-photo-maxkb', 'shop-pdf-files',
-     'shop-pdf-pages', 'shop-pdf-merge', 'shop-pdf-split',
-     'shop-upload-file', 'shop-upload-check', 'paper-file',
-     'paper-straighten', 'pc-file', 'pc-local', 'pc-download',
-     'pc-run', 'pc-consent', 'pc-slider',
-     'shop-print'].forEach(function (id) {
+     'shop-form-fill', 'shop-consent', 'scan-apply',
+     'shop-ocr-run'].forEach(function (id) {
       var el = $(id); if (el) el.disabled = locked;
     });
-    /* PIN lock hides customer material already on screen, not just
-     * the profile form: scan image/review (NID rows), QR, pasted OCR
-     * text, photo/paper previews. What was showing is stashed and
-     * restored on unlock; scan.js/photoclear.js also listen for the
-     * event so work finishing while locked stays hidden. */
-    ['scan-fallback', 'scan-review', 'scan-apply', 'scan-qr',
-     'scan-paste-wrap', 'scan-preview', 'scan-download',
-     'shop-ocr-text', 'shop-photo-preview', 'paper-preview',
-     'paper-download', 'pc-before', 'pc-after'].forEach(function (id) {
-      var el = $(id); if (!el || !el.dataset) return;
-      if (locked) {
-        if (!el.hidden) el.dataset.baLockHidden = '1';
-        el.hidden = true;
-      } else if (el.dataset.baLockHidden) {
-        delete el.dataset.baLockHidden;
-        el.hidden = false;
-      }
-    });
-    try {
-      document.dispatchEvent(new CustomEvent('ba-shop-lock-change',
-        { detail: { locked: locked } }));
-    } catch (e) {}
     PROFILE_FIELDS.forEach(function (f) {
       var el = $('shop-f-' + f.key); if (el) el.disabled = locked;
     });
@@ -1168,7 +823,7 @@
       ? '🔒 কাস্টমার তথ্য lock করা — PIN দিয়ে unlock করুন। PIN ভুলে গেলে নিচের মুছে-নতুন-শুরু বোতামে সব তথ্যসহ PIN মুছে ফেলা যাবে (তথ্য ফেরত আসবে না)।'
       : (profileKey
         ? '🔓 Unlock আছে — ৫ মিনিট নিষ্ক্রিয় থাকলে নিজে lock হবে। তথ্য encrypted অবস্থায় সেভ হয়, ৩০ দিন পর মেয়াদ শেষ। PIN বদলানো বা সব মুছে reset করা যাবে।'
-        : '⚠ PIN বসানো নেই — সেভ করা কাস্টমার তথ্য এখন plaintext (খোলা লেখা) অবস্থায় এই browser profile-এ আছে; computer/profile-এ ঢুকতে পারলেই যে কেউ NID/মোবাইল পড়তে পারবে। PIN বসালে তথ্য encrypted হবে। PIN ভুলে গেলে তথ্য ফেরত পাওয়া যাবে না — তখন সব মুছে নতুন করে শুরু করতে হবে।');
+        : 'PIN বসালে কাস্টমার তথ্য encrypted হয়ে সেভ হবে। PIN ভুলে গেলে তথ্য ফেরত পাওয়া যাবে না — তখন সব মুছে নতুন করে শুরু করতে হবে।');
   }
   function armAutoLock() {
     if (autoLockTimer) clearTimeout(autoLockTimer);
@@ -1258,23 +913,18 @@
     if (!profilesLoaded) { note('কাস্টমার তালিকা এখনো লোড হয়নি।'); return; }
     if (profilesLocked) { note('আগে PIN দিয়ে unlock করুন।'); return; }
     var pin = $('shop-pin').value;
-    var strength = pinStrength(pin);
-    if (!strength.ok) { note(strength.error); return; }
+    if (String(pin).length < 4) { note('PIN কমপক্ষে ৪ অক্ষরের দিন।'); return; }
     var changing = !!profileKey;
-    var weakWarn = strength.weak
-      ? '⚠ PIN ৬ অক্ষরের কম — অনুমান করা সহজ, ৬+ অক্ষর/অঙ্কের PIN ভালো।\n' : '';
-    if (!window.confirm(weakWarn + (changing
+    if (!window.confirm(changing
       ? 'নতুন PIN দিয়ে কাস্টমার তথ্য আবার encrypted হবে, পুরনো PIN আর চলবে না। নতুন PIN ভুলে গেলে তথ্য ফেরত পাওয়া যাবে না। ঠিক আছে?'
-      : 'এই PIN দিয়ে কাস্টমার তথ্য encrypted হবে। PIN ভুলে গেলে তথ্য ফেরত পাওয়া যাবে না। ঠিক আছে?'))) return;
+      : 'এই PIN দিয়ে কাস্টমার তথ্য encrypted হবে। PIN ভুলে গেলে তথ্য ফেরত পাওয়া যাবে না। ঠিক আছে?')) return;
     var oldKey = profileKey, oldSalt = profileSalt;
     encryptProfiles(profiles, pin).then(function (r) {
       return storageSet({ baShopProfilesEnc: r.blob }).then(function () {
         /* Switch key only once the new blob is stored; a failed
          * change must keep the old key/blob pair working and must
-         * never fall back to plaintext persistence. If auto-lock
-         * fired mid-encrypt, do NOT install the key into a locked
-         * panel — the blob is stored, unlock uses the new PIN. */
-        if (!profilesLocked) { profileKey = r.key; profileSalt = r.salt; }
+         * never fall back to plaintext persistence. */
+        profileKey = r.key; profileSalt = r.salt;
         return storageRemove(['baShopProfiles']);
       });
     }).then(function () {
@@ -1308,14 +958,7 @@
       note('🗑 সব কাস্টমার তথ্য ও PIN মুছে গেছে — নতুন PIN বসিয়ে নতুন করে শুরু করুন।');
     });
   });
-  var unlockFails = 0, unlockWaitUntil = 0;
   if ($('shop-unlock')) $('shop-unlock').addEventListener('click', function () {
-    var waitMs = unlockWaitUntil - Date.now();
-    if (waitMs > 0) {
-      note('⚠ বারবার ভুল PIN হয়েছে — ' + Math.ceil(waitMs / 1000) +
-        ' সেকেন্ড পর আবার চেষ্টা করুন।');
-      return;
-    }
     var pin = $('shop-pin').value;
     storageGet(['baShopProfilesEnc']).then(function (v) {
       return decryptProfiles(v.baShopProfilesEnc, pin);
@@ -1323,7 +966,6 @@
       var pruned = pruneProfiles(r.profiles, Date.now());
       profiles = pruned.profiles; profileKey = r.key; profileSalt = r.salt;
       profilesLocked = false; activeIdx = -1;
-      unlockFails = 0; unlockWaitUntil = 0;
       $('shop-pin').value = '';
       renderProfiles(); fillProfileForm({}); renderLockState(); armAutoLock();
       note('🔓 Unlock হয়েছে।' + (pruned.dropped
@@ -1331,14 +973,7 @@
       if (pruned.dropped || pruned.stamped) {
         persistProfiles(profiles).catch(function () {});
       }
-    }).catch(function () {
-      unlockFails++;
-      var delay = unlockDelayMs(unlockFails);
-      if (delay) unlockWaitUntil = Date.now() + delay;
-      $('shop-pin').value = '';
-      note('⚠ PIN মেলেনি — আবার চেষ্টা করুন।' + (delay
-        ? ' বারবার ভুল হওয়ায় ' + Math.round(delay / 1000) + ' সেকেন্ড অপেক্ষা করতে হবে।' : ''));
-    });
+    }).catch(function () { note('⚠ PIN মেলেনি — আবার চেষ্টা করুন।'); });
   });
   if ($('shop-lock')) $('shop-lock').addEventListener('click', function () {
     lockProfiles(false);
@@ -1346,32 +981,11 @@
   $('shop-customer').addEventListener('change', function () {
     if (profilesLocked) return;
     activeIdx = Number(this.value);
-    /* Consent is per customer: switching customer must not carry the
-     * previous customer's save consent over. */
-    var consentEl = $('shop-consent'); if (consentEl) consentEl.checked = false;
     fillProfileForm(activeIdx >= 0 ? profiles[activeIdx] : {});
   });
-  /* scan.js cleared the form for a different customer: the saved-
-   * profile pointer must not stay on the previous customer, or the
-   * next Save would overwrite their profile with the new scan. */
-  document.addEventListener('ba-scan-customer-cleared', function () {
-    activeIdx = -1;
-    var consentEl = $('shop-consent'); if (consentEl) consentEl.checked = false;
-    renderProfiles();
-  });
-  var plaintextWarned = false;
   $('shop-customer-save').addEventListener('click', function () {
     if (profilesLocked) { note('আগে PIN দিয়ে unlock করুন।'); return; }
     if (!$('shop-consent').checked) { note('কাস্টমারের অনুমতি নিয়ে টিক দিন, তারপর সেভ করুন। তথ্য শুধু এই কম্পিউটারেই থাকবে।'); return; }
-    /* No PIN = plaintext at rest. Say so plainly before the first
-     * plaintext save of the session, with the PIN route named. */
-    if (!profileKey && !plaintextWarned) {
-      if (!window.confirm('⚠ PIN বসানো নেই — এই কাস্টমারের NID/মোবাইলসহ তথ্য plaintext (খোলা লেখা) অবস্থায় সেভ হবে; এই browser profile-এ ঢুকতে পারলেই যে কেউ পড়তে পারবে।\n\nআগে উপরে PIN বসালে তথ্য encrypted হবে। তবু plaintext সেভ করবেন?')) {
-        note('সেভ হয়নি — আগে PIN বসিয়ে তারপর সেভ করুন।');
-        return;
-      }
-      plaintextWarned = true;
-    }
     var v = validateProfile(readProfileForm());
     if (v.errors.length) { note(v.errors.join(' · ')); return; }
     if (!profilesLoaded) { note('কাস্টমার তালিকা এখনো লোড হয়নি — একটু পরে আবার চেষ্টা করুন।'); return; }
@@ -1379,14 +993,10 @@
     var next = profiles.slice();
     if (activeIdx >= 0) next[activeIdx] = v.profile; else next.push(v.profile);
     persistProfiles(next).then(function () {
-      /* Locked mid-save: the write landed encrypted, but never
-       * repopulate the in-memory list / name select while locked. */
-      if (profilesLocked) { note('🔒 Lock হয়ে গেছে — সেভ হয়েছে, unlock করলে তালিকা দেখা যাবে।'); return; }
       profiles = next; if (activeIdx < 0) activeIdx = profiles.length - 1;
       renderProfiles(); $('shop-consent').checked = false; armAutoLock();
       note('✓ কাস্টমার সেভ হয়েছে (শুধু এই কম্পিউটারে' +
-        (profileKey ? ', encrypted' : ', ⚠ PIN নেই বলে plaintext — PIN বসান') +
-        '; ৩০ দিন পর মেয়াদ শেষ)।');
+        (profileKey ? ', encrypted' : '') + '; ৩০ দিন পর মেয়াদ শেষ)।');
     }).catch(function () { note('⚠ সেভ হয়নি — ব্রাউজারের জায়গা/অনুমতি যাচাই করুন।'); });
   });
   $('shop-customer-delete').addEventListener('click', function () {
@@ -1395,7 +1005,6 @@
     if (!window.confirm('এই কাস্টমারের তথ্য মুছে ফেলবেন?')) return;
     var nextDel = profiles.slice(); nextDel.splice(activeIdx, 1);
     persistProfiles(nextDel).then(function () {
-      if (profilesLocked) { note('🔒 Lock হয়ে গেছে — মোছা সেভ হয়েছে।'); return; }
       profiles = nextDel; activeIdx = -1;
       renderProfiles(); fillProfileForm({}); $('shop-consent').checked = false;
       note('কাস্টমারের তথ্য মুছে ফেলা হয়েছে।');
@@ -1450,43 +1059,6 @@
     if (!hostOk(location.host, expectedHost)) {
       return { filled: 0, skippedSecret: 0, unmatched: 0, skippedExisting: 0, captcha: false, hostMismatch: true };
     }
-    /* allowed_domains configured: THIS frame's host must match the
-     * list itself (exact entry, or *.wildcard subdomain). Being a
-     * subdomain/www-twin of the confirmed top page is NOT enough —
-     * "example.com" in the list used to let apply.example.com
-     * iframes receive customer data the operator never listed.
-     * Empty list keeps the hostOk subdomain behaviour (gov forms). */
-    function frameDomainAllowed(allowedDomains) {
-      var raw = (Array.isArray(allowedDomains) ? allowedDomains
-        : String(allowedDomains || '').split(/[\s,]+/))
-        .filter(function (x) { return String(x || '').trim(); });
-      if (!raw.length) return true;
-      var list = [];
-      raw.forEach(function (entry) {
-        var d = String(entry || '').trim().toLowerCase()
-          .replace(/^https?:\/\//, '').split('/')[0].split(':')[0]
-          .replace(/\.$/, '');
-        if (!d || d === '*') return;
-        if (!/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) &&
-            !/^\d+\.\d+\.\d+\.\d+$/.test(d)) return;
-        if (list.indexOf(d) === -1 && list.length < 50) list.push(d);
-      });
-      if (!list.length) return false; /* invalid-only: fail closed */
-      if (location.protocol !== 'https:' && location.protocol !== 'http:') return false;
-      var host = String(location.hostname || '').toLowerCase().replace(/\.$/, '');
-      if (!host) return false;
-      return list.some(function (d) {
-        if (d.indexOf('*.') === 0) {
-          var base = d.slice(2);
-          return host.length > base.length + 1 &&
-            host.slice(-(base.length + 1)) === '.' + base;
-        }
-        return host === d;
-      });
-    }
-    if (!frameDomainAllowed(cfg.allowedDomains)) {
-      return { filled: 0, skippedSecret: 0, unmatched: 0, skippedExisting: 0, captcha: false, hostMismatch: true, domainNotAllowed: true };
-    }
     // Runs in page (every frame; third-party frames rejected above).
     // Same rules as matchField/isHumanStopField/planSelect above.
     var strongRe = new RegExp(cfg.strong || 'a^', 'i');
@@ -1540,82 +1112,11 @@
           tt.every(function (x) { return pt.indexOf(x) !== -1; });
       });
     }
-    /* Mirror of isPlaceholderOption/planSelect/planChoiceGroup
-     * above (canonical in shop-plus.js): sentinel -1 / placeholder
-     * text at any value is "nothing chosen", real value 0 with a
-     * real label is not; duplicates are ambiguous, never guessed;
-     * count = controls newly filled. */
     function isPlaceholder(o) {
-      if (!o) return true;
-      var value = String(o.value == null ? '' : o.value).trim();
-      var raw = String(o.text != null ? o.text : (o.label || '')).trim();
-      var text = normChoice(raw);
-      if (value === '-1') return true;
+      var text = normChoice(o.text), value = normChoice(o.value);
       if (!text && !value) return true;
-      if (/^[-—–.]+$/.test(raw)) return true;
-      if (/(^| )(select|choose|please select|please choose)( |$)/.test(text) ||
-          /বেছে নিন|নির্বাচন করুন|বাছাই করুন/.test(text)) return true;
-      if ((value === '' || value === '0') && !text) return true;
-      return false;
-    }
-    function planSelect(options, profileVal) {
-      var opts = options || [];
-      var sel = opts.filter(function (o) { return o && o.selected; })[0] || opts[0];
-      if (sel && !isPlaceholder(sel) &&
-          (String(sel.value == null ? '' : sel.value).trim() ||
-           String(sel.text == null ? '' : sel.text).trim())) {
-        return { action: 'skip-existing', count: 0 };
-      }
-      var hits = [];
-      opts.forEach(function (o, i) {
-        if (!o || o.disabled || isPlaceholder(o)) return;
-        if (choiceMatches(profileVal, o.value, o.text)) hits.push(i);
-      });
-      if (hits.length === 1) return { action: 'fill', index: hits[0], count: 1 };
-      if (hits.length > 1) return { action: 'ambiguous', count: 0 };
-      return { action: 'no-match', count: 0 };
-    }
-    function planChoiceGroup(options, profileVal, type) {
-      var kind = (type && type.type) || type || 'radio';
-      var opts = options || [];
-      if (kind !== 'checkbox') {
-        if (opts.some(function (o) { return o && o.checked; })) {
-          return { action: 'skip-existing', count: 0 };
-        }
-        var rhits = [];
-        opts.forEach(function (o, i) {
-          if (!o || o.disabled) return;
-          if (choiceMatches(profileVal, o.value, o.label)) rhits.push(i);
-        });
-        if (rhits.length === 1) {
-          return { action: 'fill', index: rhits[0], indices: rhits, count: 1 };
-        }
-        if (rhits.length > 1) return { action: 'ambiguous', count: 0 };
-        return { action: 'no-match', count: 0 };
-      }
-      var vals = Array.isArray(profileVal) ? profileVal
-        : String(profileVal || '').split(/[,;|]/);
-      vals = vals.map(function (v) { return String(v || '').trim(); })
-        .filter(Boolean);
-      if (!vals.length) return { action: 'no-match', count: 0 };
-      var indices = [], alreadyChecked = 0;
-      opts.forEach(function (o, i) {
-        if (!o || o.disabled) return;
-        var hit = vals.some(function (v) {
-          return choiceMatches(v, o.value, o.label);
-        });
-        if (!hit) return;
-        if (o.checked) alreadyChecked++; else indices.push(i);
-      });
-      if (indices.length) {
-        return { action: 'fill', index: indices[0], indices: indices,
-          count: indices.length, alreadyChecked: alreadyChecked };
-      }
-      if (alreadyChecked) {
-        return { action: 'skip-existing', count: 0,
-          alreadyChecked: alreadyChecked };
-      }
-      return { action: 'no-match', count: 0 };
+      if (/^(select|choose|please select|please choose|বেছে নিন|নির্বাচন করুন|--|—|-)$/.test(text)) return true;
+      return value === '' && /(select|choose|বেছে|নির্বাচন)/.test(text);
     }
     function keyFor(desc) {
       var best = 0, key = null, at = -1;
@@ -1760,37 +1261,27 @@
       if (isStop(desc, groupContext(first), hit)) { skippedSecret++; return; }
       if (otherRe.test(desc)) { unmatched++; return; }
       var key = hit.key;
+      if (group.some(function (el) { return el.checked; })) { skippedExisting++; return; }
       if (!profile[key]) { unmatched++; return; }
-      var groupType = (first.getAttribute('type') || '').toLowerCase();
-      var groupOpts = group.map(function (el) {
+      var target = null;
+      group.forEach(function (el) {
+        if (target || el.disabled) return;
         var optLabel = labelText(el);
         if (!optLabel.trim()) {
           var next = el.nextElementSibling;
           if (next) optLabel = next.textContent;
         }
-        return { value: el.value, label: optLabel,
-          checked: !!el.checked, disabled: !!el.disabled };
+        if (choiceMatches(profile[key], el.value, optLabel)) target = el;
       });
-      var groupPlan = planChoiceGroup(groupOpts, profile[key], groupType);
-      if (groupPlan.action === 'skip-existing') { skippedExisting++; return; }
-      if (groupPlan.action !== 'fill') { unmatched++; return; }
-      /* Checkbox may fill several boxes: check each planned index,
-       * count only boxes verified checked afterwards. */
-      var newlyChecked = 0;
-      (groupPlan.indices || [groupPlan.index]).forEach(function (idx) {
-        var target = group[idx];
-        if (!target || target.checked) return;
-        target.checked = true;
-        target.dispatchEvent(new Event('input', { bubbles: true }));
-        target.dispatchEvent(new Event('change', { bubbles: true }));
-        if (!target.checked) return;
-        target.setAttribute('data-ba-shop-filled', '1');
-        var lab = target.closest && target.closest('label');
-        if (lab) lab.style.outline = '2px solid #22c55e';
-        newlyChecked++;
-      });
-      if (!newlyChecked) { unmatched++; return; }
-      filled += newlyChecked;
+      if (!target) { unmatched++; return; }
+      target.checked = true;
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!target.checked) { unmatched++; return; }
+      target.setAttribute('data-ba-shop-filled', '1');
+      var lab = target.closest && target.closest('label');
+      if (lab) lab.style.outline = '2px solid #22c55e';
+      filled++;
     });
 
     /* ---- text / textarea / select ---- */
@@ -1843,23 +1334,20 @@
       if (key === 'nameBn' && !(/[\u0980-\u09FF]/.test(profile[key]) && !/[A-Za-z]/.test(profile[key]))) { unmatched++; return; }
       if (key === 'name' && !(/[A-Za-z]/.test(profile[key]) && !/[\u0980-\u09FF]/.test(profile[key]))) { unmatched++; return; }
       var val = profile[key];
-      var fillCount = 1, selectIndex = -1;
       if (el.tagName === 'SELECT') {
         var opts = Array.prototype.map.call(el.options, function (o) {
           return { value: o.value, text: o.textContent, selected: o.selected, disabled: o.disabled };
         });
-        var selPlan = planSelect(opts, val);
-        if (selPlan.action === 'skip-existing') {
+        var sel = opts.filter(function (o) { return o.selected; })[0] || opts[0];
+        if (sel && !isPlaceholder(sel) && (String(sel.value || '').trim() || String(sel.text || '').trim())) {
           skippedExisting++; return; /* manual choice: never overwrite */
         }
-        if (selPlan.action !== 'fill') { unmatched++; return; }
-        /* Select by index, not value: duplicate values must not
-         * land on the first twin, and a real option may have
-         * value "" (verified by index below, not by el.value). */
-        selectIndex = selPlan.index;
-        fillCount = selPlan.count || 1;
-        if (el.multiple) el.options[selectIndex].selected = true;
-        else el.selectedIndex = selectIndex;
+        var done = false;
+        Array.prototype.forEach.call(el.options, function (o) {
+          if (!done && !o.disabled && !isPlaceholder({ value: o.value, text: o.textContent }) &&
+              choiceMatches(val, o.value, o.textContent)) { el.value = o.value; done = true; }
+        });
+        if (!done) { unmatched++; return; }
       } else {
         if (el.value && String(el.value).trim()) { skippedExisting++; return; }
         if (type === 'date') {
@@ -1875,13 +1363,10 @@
       }
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
-      var landed = el.tagName === 'SELECT'
-        ? !!(el.options[selectIndex] && el.options[selectIndex].selected)
-        : !!(el.value && String(el.value).trim() !== '');
-      if (!landed) { unmatched++; return; }
+      if (!el.value || String(el.value).trim() === '') { unmatched++; return; }
       el.setAttribute('data-ba-shop-filled', '1');
       el.style.outline = '2px solid #22c55e';
-      filled += fillCount;
+      filled++;
     });
     var captcha = !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, [class*="captcha" i]');
     return { filled: filled, skippedSecret: skippedSecret, unmatched: unmatched, skippedExisting: skippedExisting, captcha: captcha };
@@ -1905,36 +1390,17 @@
       paymentDetail: PAYMENT_DETAIL_RE.source
     };
     note('পেজে ফর্ম খুঁজছি…');
-    Promise.all([
-      Promise.resolve(ext.tabs.query({ active: true, currentWindow: true })),
-      allowedDomainsStrict().then(
-        function (v) { return { ok: true, allowed: v }; },
-        function () { return { ok: false }; })
-    ]).then(function (both) {
-      var tabs = both[0], allowed = both[1] && both[1].allowed;
-      if (!both[1] || !both[1].ok) {
-        note('⛔ allowed_domains তালিকা পড়া যায়নি — নিরাপত্তার জন্য কাস্টমারের তথ্য বসানো হয়নি। আবার চেষ্টা করুন।');
-        return;
-      }
-      /* Auto-lock may have fired while querying: never fill locked. */
-      if (profilesLocked) { note('🔒 কাস্টমার তথ্য lock হয়ে গেছে — তথ্য বসানো হয়নি।'); return; }
+    Promise.resolve(ext.tabs.query({ active: true, currentWindow: true })).then(function (tabs) {
       var tab = tabs && tabs[0];
       if (!tab || !tab.id || /^(chrome|edge|about|moz-extension|chrome-extension|file|view-source):/.test(tab.url || '')) {
         note('আবেদনের পেজটা খুলে সেই ট্যাবে থাকুন, তারপর আবার চাপুন। (প্যানেল ট্যাবে থাকলে হবে না — side panel খুলুন।)'); return;
       }
       var host = tab.url;
       try { host = new URL(tab.url).host; } catch (e) {}
-      /* allowed_domains: customer data only to listed sites. */
-      if (!domainAllowed(tab.url, allowed)) {
-        note('⛔ ' + host + ' allowed_domains-এর তালিকায় নেই — কাস্টমারের তথ্য বসানো হয়নি। তালিকায় site যোগ করুন বা তালিকা খালি করুন।');
-        return;
-      }
-      cfg.allowedDomains = allowed;
       if (!window.confirm('এই সাইটে কাস্টমারের তথ্য বসানো হবে:\n' + host + '\n' + (tab.title || '') + '\nকাস্টমার: ' + (profile.nameBn || profile.name || '') + (profile.phone ? ' · ' + maskValue('phone', profile.phone) : '') + '\n\nঠিক সাইট ও ঠিক কাস্টমার হলে OK চাপুন।')) {
         note('বাতিল করা হয়েছে।'); return;
       }
       function run(allFrames) {
-        if (profilesLocked) return Promise.reject(new Error('locked'));
         return Promise.resolve(ext.scripting.executeScript({
           target: allFrames ? { tabId: tab.id, allFrames: true } : { tabId: tab.id },
           func: fillInPage, args: [fillProfile, aliases, host, cfg]
@@ -1962,11 +1428,7 @@
         if (r.captcha) msg += ' ⚠ CAPTCHA আছে — নিজে সমাধান করুন।';
         note(msg);
       });
-    }).catch(function () {
-      note(profilesLocked
-        ? '🔒 কাস্টমার তথ্য lock হয়ে গেছে — তথ্য বসানো হয়নি।'
-        : 'পেজে লেখা যায়নি। সাইটের অনুমতি Allow করে আবার চেষ্টা করুন।');
-    });
+    }).catch(function () { note('পেজে লেখা যায়নি। সাইটের অনুমতি Allow করে আবার চেষ্টা করুন।'); });
   });
 
   /* ---- Checklist ---- */
@@ -1998,10 +1460,7 @@
     photoGen++;
     lastPhotoBlob = null; lastPhotoSig = '';
     var img = $('shop-photo-preview');
-    if (img) {
-      img.hidden = true; img.removeAttribute('src');
-      if (img.dataset) delete img.dataset.baLockHidden;
-    }
+    if (img) { img.hidden = true; img.removeAttribute('src'); }
   }
   ['shop-photo-file', 'shop-photo-preset', 'shop-photo-maxkb'].forEach(function (id) {
     var el = $(id);
@@ -2009,7 +1468,6 @@
   });
 
   $('shop-upload-check').addEventListener('click', function () {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     var f = $('shop-upload-file').files[0];
     if (!f) { note('আগে ফাইল বেছে নিন।'); return; }
     var r = uploadCheck(f, {
@@ -2021,35 +1479,14 @@
   });
 
   function processPhoto() {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return Promise.resolve(null); }
     var f = $('shop-photo-file').files[0];
     if (!f) { note('আগে ছবি বেছে নিন।'); return Promise.resolve(null); }
-    var presetKey = $('shop-photo-preset').value;
-    var preset = PHOTO_PRESETS[presetKey];
+    var preset = PHOTO_PRESETS[$('shop-photo-preset').value];
     var maxKB = Number($('shop-photo-maxkb').value) || 0;
     var sig = currentPhotoSig(), gen = ++photoGen;
     return createImageBitmap(f).then(function (bmp) {
-      /* Face presets (passport/visa/stamp/square) go through the
-       * shop-plus face-aware crop: detectFaceBox + passportCropPlan,
-       * guidance surfaced in the status note — never a silent blind
-       * centre crop. Signature / no preset / module absent keep the
-       * plain imagePlan/fitPlan. */
-      var plus = (typeof globalThis !== 'undefined' &&
-        globalThis.BrowserAgentShopPlus) || null;
-      var facePreset = preset && /passport|visa|stamp|square/.test(presetKey);
-      var facePromise = (facePreset && plus && plus.detectFaceBox &&
-          plus.passportCropPlan)
-        ? plus.detectFaceBox(bmp) : Promise.resolve(null);
-      return facePromise.then(function (face) {
-      if (gen !== photoGen || sig !== currentPhotoSig()) {
-        if (bmp.close) bmp.close();
-        return null; /* stale run */
-      }
-      var plan = (facePreset && plus && plus.passportCropPlan &&
-            plus.passportCropPlan(bmp.width, bmp.height,
-              preset.w, preset.h, face)) ||
-        (preset ? imagePlan(bmp.width, bmp.height, preset.w, preset.h)
-          : fitPlan(bmp.width, bmp.height, 1200, 1200));
+      var plan = preset ? imagePlan(bmp.width, bmp.height, preset.w, preset.h)
+        : fitPlan(bmp.width, bmp.height, 1200, 1200);
       var canvas = document.createElement('canvas');
       canvas.width = plan.outW; canvas.height = plan.outH;
       var ctx = canvas.getContext('2d');
@@ -2072,18 +1509,11 @@
         if (gen !== photoGen || sig !== currentPhotoSig()) return null; /* stale run */
         lastPhotoBlob = blob; lastPhotoSig = sig;
         var img = $('shop-photo-preview');
-        if (img && blob) {
-          img.src = URL.createObjectURL(blob);
-          img.hidden = profilesLocked;
-          if (profilesLocked && img.dataset) img.dataset.baLockHidden = '1';
-        }
-        note(profilesLocked ? '🔒 Lock হয়ে গেছে — ছবি লুকানো আছে, unlock করলে দেখা/নামানো যাবে।'
-          : blob ? '✓ ছবি তৈরি: ' + plan.outW + '×' + plan.outH + 'px, ' + Math.round(blob.size / 1024) + 'KB' +
-          (maxKB && blob.size > maxKB * 1024 ? ' — তবু সীমার উপরে, ছোট preset নিন' : '') +
-          (plan.guidance ? ' ' + plan.guidance : '')
+        if (img && blob) { img.src = URL.createObjectURL(blob); img.hidden = false; }
+        note(blob ? '✓ ছবি তৈরি: ' + plan.outW + '×' + plan.outH + 'px, ' + Math.round(blob.size / 1024) + 'KB' +
+          (maxKB && blob.size > maxKB * 1024 ? ' — তবু সীমার উপরে, ছোট preset নিন' : '')
           : 'ছবি বানানো যায়নি।');
         return blob;
-      });
       });
     }).catch(function () { note('এই ছবি পড়া যায়নি (HEIC হলে JPG করে আনুন)।'); return null; });
   }
@@ -2095,24 +1525,18 @@
   }
   $('shop-photo-make').addEventListener('click', processPhoto);
   $('shop-photo-download').addEventListener('click', function () {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     var sig = currentPhotoSig();
     freshPhotoBlob().then(function (b) {
-      /* Auto-lock during processing: never download while locked. */
-      if (profilesLocked) { note('🔒 Lock হয়ে গেছে — ছবি নামানো হয়নি, unlock করে আবার চাপুন।'); return; }
       if (b && sig === currentPhotoSig()) download(b, 'photo.jpg');
       else if (b) note('ছবি/আকার বদলে গেছে — আবার "ছবি নামান" চাপুন।');
     });
   });
   $('shop-photo-sheet').addEventListener('click', function () {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     var sig = currentPhotoSig();
     freshPhotoBlob().then(function (b) {
-      if (profilesLocked) { note('🔒 Lock হয়ে গেছে — শিট নামানো হয়নি, unlock করে আবার চাপুন।'); return; }
       if (!b) return;
       var img = new Image();
       img.onload = function () {
-        if (profilesLocked) { note('🔒 Lock হয়ে গেছে — শিট নামানো হয়নি, unlock করে আবার চাপুন।'); return; }
         if (sig !== currentPhotoSig()) { note('ছবি/আকার বদলে গেছে — আবার শিট বানান।'); return; }
         /* Tile at the photo's own size per type (passport/visa/stamp/
          * square/signature), never stretched to passport size. */
@@ -2126,10 +1550,7 @@
             plan.marginY + r * (plan.cellH + plan.gap),
             plan.cellW, plan.cellH);
         }
-        c.toBlob(function (sheet) {
-          if (profilesLocked) { note('🔒 Lock হয়ে গেছে — শিট নামানো হয়নি, unlock করে আবার চাপুন।'); return; }
-          if (sheet) download(sheet, 'photo-sheet-4x6.jpg');
-        }, 'image/jpeg', 0.92);
+        c.toBlob(function (sheet) { if (sheet) download(sheet, 'photo-sheet-4x6.jpg'); }, 'image/jpeg', 0.92);
         note('✓ 4×6 শিটে ' + plan.count + 'টি ছবি (' + plan.cellW + '×' + plan.cellH +
           'px করে) তৈরি — প্রিন্টের সময় Actual size / 100% বেছে নিন।');
       };
@@ -2158,7 +1579,6 @@
     }));
   }
   $('shop-pdf-merge').addEventListener('click', function () {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     var input = $('shop-pdf-files');
     if (input.files.length < 2) { note('মার্জ করতে কমপক্ষে ২টি PDF বেছে নিন।'); return; }
     note('PDF মার্জ হচ্ছে…');
@@ -2178,13 +1598,11 @@
         return chain.then(function () { return out.save(); });
       });
     }).then(function (bytes) {
-      if (profilesLocked) { note('🔒 Lock হয়ে গেছে — PDF নামানো হয়নি, unlock করে আবার চাপুন।'); return; }
       download(new Blob([bytes], { type: 'application/pdf' }), 'merged.pdf');
       note('✓ merged.pdf তৈরি।');
     }).catch(function () { note('PDF মার্জ হয়নি — পাসওয়ার্ড-দেওয়া PDF খোলা যায় না।'); });
   });
   $('shop-pdf-split').addEventListener('click', function () {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     var input = $('shop-pdf-files');
     if (!input.files.length) { note('আগে PDF বেছে নিন।'); return; }
     var rangeText = $('shop-pdf-pages').value.trim();
@@ -2202,13 +1620,11 @@
         });
       });
     }).then(function (bytes) {
-      if (profilesLocked) { note('🔒 Lock হয়ে গেছে — PDF নামানো হয়নি, unlock করে আবার চাপুন।'); return; }
       download(new Blob([bytes], { type: 'application/pdf' }), 'split.pdf');
       note('✓ split.pdf তৈরি।');
     }).catch(function () { note('PDF ভাগ হয়নি — পৃষ্ঠা নম্বর (যেমন 1-3,5) আর ফাইল যাচাই করুন। পাসওয়ার্ড-দেওয়া PDF হবে না।'); });
   });
   $('shop-print').addEventListener('click', function () {
-    if (profilesLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     var f = $('shop-pdf-files').files[0] || $('shop-photo-file').files[0];
     if (!f) { note('প্রিন্টের জন্য PDF বা ছবি বেছে নিন।'); return; }
     var url = URL.createObjectURL(f);
@@ -2223,32 +1639,10 @@
     var f = $('shop-ocr-file').files[0];
     var pasted = $('shop-ocr-text').value.trim();
     function applyText(text, how) {
-      /* Auto-lock may have fired during OCR: never refill a locked form. */
-      if (profilesLocked) { note('🔒 কাস্টমার তথ্য lock হয়ে গেছে — তথ্য ফর্মে বসানো হয়নি।'); return; }
       var scanApi = globalThis.BrowserAgentScan;
       var found = (scanApi && scanApi.extractScanFields) ? scanApi.extractScanFields(text) : extractFieldsFromText(text);
       var keys = Object.keys(found);
       if (!keys.length) { note(how + ' থেকে NID/মোবাইল/ইমেইল/জন্ম তারিখ পাওয়া যায়নি — নিজে বসান।'); return; }
-      /* Two-customer guard: OCR fields used to merge into whatever
-       * was already in the form (empty fields filled, filled fields
-       * kept), mixing the previous customer with this document. */
-      var conflict = customerConflict(readProfileForm(), found);
-      if (conflict.length === 1 && conflict[0] === 'unverified') {
-        if (window.confirm('⚠ ফর্মে আগের তথ্য আছে, কিন্তু এই ডকুমেন্টের সঙ্গে মিলিয়ে একই কাস্টমার কিনা নিশ্চিত হওয়া যাচ্ছে না। একই কাস্টমার হলে OK চাপুন — তথ্য মিলিয়ে বসবে। অন্য কাস্টমার হলে Cancel চাপুন।')) {
-          conflict = [];
-        }
-      }
-      if (conflict.length) {
-        if (!window.confirm('⚠ ফর্মে আগের কাস্টমারের তথ্য আছে (' + conflict.join(', ') +
-            ' মিলছে না)। OK চাপলে আগের তথ্য মুছে এই ডকুমেন্টের তথ্য বসবে; Cancel চাপলে কিছুই বসবে না।')) {
-          note('বাতিল — দুই কাস্টমারের তথ্য মেশানো হয়নি।');
-          return;
-        }
-        fillProfileForm({});
-        activeIdx = -1;
-        var consentEl = $('shop-consent'); if (consentEl) consentEl.checked = false;
-        renderProfiles();
-      }
       keys.forEach(function (k) {
         if (!valueFitsField(k, found[k])) return;
         var el = $('shop-f-' + k); if (el && !el.disabled && !el.value) el.value = found[k];

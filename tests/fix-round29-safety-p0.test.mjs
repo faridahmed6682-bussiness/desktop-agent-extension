@@ -109,18 +109,17 @@ test('fetch SSRF: private/reserved hosts blocked, redirects validated per hop', 
   assert.match(fetchFn, /blocked-redirect/);
 });
 
-test('default confirmPolicy is tab_close_only in state, migration, and HTML', () => {
+test('default confirmPolicy is standard in state, load fallback, and HTML', () => {
   const panel = read('src/panel.js');
   const html = read('src/panel.html');
-  assert.match(panel, /confirmPolicy: 'tab_close_only',/);
-  assert.match(panel, /Logic\.migrateConfirmPolicy\(cpData \|\| \{\}\)/);
+  assert.match(panel, /confirmPolicy: 'standard',/);
+  assert.match(panel, /\? savedPolicy : 'standard';/);
   assert.doesNotMatch(panel, /confirmPolicy: 'delete_payment'/);
-  assert.match(html, /value="tab_close_only" selected/);
-  assert.doesNotMatch(html, /value="(standard|delete_payment|delete_only)" selected/);
-  // Unknown/absent policy normalises to the new default in logic too.
-  assert.equal(Logic.normalizeConfirmPolicy(undefined), 'tab_close_only');
-  assert.equal(Logic.normalizeConfirmPolicy('bogus'), 'tab_close_only');
-  assert.equal(Logic.normalizeConfirmPolicy('standard'), 'standard');
+  assert.match(html, /value="standard" selected/);
+  assert.doesNotMatch(html, /value="delete_(payment|only)" selected/);
+  // Unknown/absent policy normalises to standard in logic too.
+  assert.equal(Logic.normalizeConfirmPolicy(undefined), 'standard');
+  assert.equal(Logic.normalizeConfirmPolicy('bogus'), 'standard');
 });
 
 test('mini-mic consent gate fails closed; voice consent state matrix', () => {

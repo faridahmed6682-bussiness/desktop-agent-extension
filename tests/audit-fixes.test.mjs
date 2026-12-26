@@ -84,33 +84,33 @@ test('consequential labels EN+BN and structural signals', () => {
 
 test('confirmationDecision: submit, Allow payment/delete, navigate', () => {
   const modes = { 'https://blocked.com': 'block' };
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'type', ref: 1, text: 'x', submit: true }, mode: 'ask',
     target: { tag: 'input', label: 'Message', formContext: { action: '/send' } }
   }).confirm, true);
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'click', ref: 1 }, mode: 'allow',
     target: { tag: 'button', label: 'Pay now' }
   }).confirm, true, 'Allow still confirms payment');
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'click', ref: 1 }, mode: 'allow',
     target: { tag: 'button', label: 'Delete' }
   }).confirm, true, 'Allow still confirms delete');
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'click', ref: 1 }, mode: 'allow',
     target: { tag: 'button', label: 'Send' }
   }).confirm, false);
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'navigate', url: 'https://blocked.com/x' },
     origin: 'https://a.com', siteModes: modes
   }).blocked, 'block-origin');
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'navigate', url: 'https://other.com/x' }, origin: 'https://a.com', siteModes: {}
   }).reason, 'cross-origin');
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'navigate', url: 'http://192.168.1.1/admin' }, origin: 'https://a.com', siteModes: {}
   }).reason, 'private-host');
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
+  assert.equal(Logic.confirmationDecision({
     action: { a: 'navigate', url: 'https://user:pass@a.com/x' }, origin: 'https://a.com', siteModes: {}
   }).reason, 'credential-url');
   assert.equal(Logic.isPrivateHost('10.0.0.5'), true);

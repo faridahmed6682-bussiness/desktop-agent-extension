@@ -97,7 +97,7 @@ test('consequential labels/hrefs/icon-only ids', () => {
 test('click destination gate, navigate sensitive path, js chat submit, strict types', () => {
   const base = { origin: 'https://a.com', currentUrl: 'https://a.com/page', siteModes: {} };
   const click = (target, extra = {}) => Logic.confirmationDecision(
-    { confirmPolicy: 'standard', action: { a: 'click', ref: 1 }, target, mode: 'allow', ...base, ...extra });
+    { action: { a: 'click', ref: 1 }, target, mode: 'allow', ...base, ...extra });
   assert.equal(click({ tag: 'a', label: 'Next', href: 'https://other.com/x' }).reason, 'cross-origin');
   assert.equal(click({ tag: 'a', label: 'Next', href: 'https://blocked.com/x' },
     { siteModes: { 'https://blocked.com': 'block' } }).blocked, 'block-origin');
@@ -110,10 +110,10 @@ test('click destination gate, navigate sensitive path, js chat submit, strict ty
   assert.equal(click({ tag: 'button', type: 'submit', label: 'Go',
     formContext: { action: 'https://other.com/submit' } }).reason, 'get-destructive');
   assert.equal(click({ tag: 'a', label: 'Next', href: '/delete' }).reason, 'sensitive-path');
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard', action: { a: 'navigate', url: 'https://a.com/checkout' },
+  assert.equal(Logic.confirmationDecision({ action: { a: 'navigate', url: 'https://a.com/checkout' },
     origin: 'https://a.com', siteModes: {} }).reason, 'sensitive-path');
   const typeSubmit = (target) => Logic.confirmationDecision(
-    { confirmPolicy: 'standard', action: { a: 'type', ref: 1, text: 'hi', submit: true }, target, mode: 'ask', ...base });
+    { action: { a: 'type', ref: 1, text: 'hi', submit: true }, target, mode: 'ask', ...base });
   assert.equal(typeSubmit(inp({ label: 'Message', formContext: { id: 'chat', action: '' } })).confirm, true);
   assert.equal(typeSubmit({ tag: 'input', type: 'search', label: 'Search',
     formContext: { id: 'search', action: '' } }).confirm, false);
@@ -196,7 +196,7 @@ test('redirect error, legacy binding, captured expiry/reuse, host access, CI gat
   assert.match(panel, /\.catch\(function \(\) \{ return false; \}\)/, 'ensureHostAccess catch false');
   assert.ok(!ci.includes('grep -RIn'), 'CI secret gate never prints matched lines');
   assert.match(ci, /grep -Rq/);
-  assert.match(ci, /pinned to a full commit SHA/, 'action pinning note');
+  assert.match(ci, /not pinned to a full/, 'action pinning note');
   assert.match(panel, /res\.deadline \|\| Date\.now\(\) >= deadline\) return \{ ok: false, error: 'deadline' \}/,
     'deadline abort before cooldown');
   assert.match(panel, /clearKeyCooldown\(state\.cooldowns, bound, k\)/, 'key fix clears cooldown');

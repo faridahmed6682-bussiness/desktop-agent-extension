@@ -94,7 +94,7 @@ test('CI: uses: steps have ids and outcomes in failure summaries', () => {
 });
 
 test('CI: upload-artifact fails on missing files, not a warning', () => {
-  const upload = ci.split('uses: actions/upload-artifact@')[1]
+  const upload = ci.split('uses: actions/upload-artifact@v4')[1]
     .split('- name:')[0];
   assert.ok(upload.includes('if-no-files-found: error'),
     'if-no-files-found: error on upload-artifact');

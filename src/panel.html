@@ -449,17 +449,15 @@
           <span>দ্রুত রিসার্চ মোড (ট্যাব না খুলে Gemini Search Grounding ও ব্যাকগ্রাউন্ড fetch দিয়ে একাধিক সোর্স খোঁজা)</span>
         </label>
         <label class="toggle-row" for="compactA11y">
-          <input id="compactA11y" type="checkbox" checked aria-label="Playwright-ধাঁচের অ্যাক্সেসিবিলিটি ট্রি ও DOM delta (@eN)">
-          <span>Playwright-ধাঁচের অ্যাক্সেসিবিলিটি ট্রি (<code>- button "নাম" [ref=e1]</code>) + শুধু বদলানো অংশের DOM delta — কম টোকেনে দ্রুত ও নির্ভুল কাজ</span>
+          <input id="compactA11y" type="checkbox" checked aria-label="কম্প্যাক্ট অ্যাক্সেসিবিলিটি ট্রি (@eN)">
+          <span>কম্প্যাক্ট অ্যাক্সেসিবিলিটি ট্রি (<code>@e1</code>/<code>@e2</code> ও পেজ আউটলাইন — কম টোকেনে দ্রুত ও নির্ভুল কাজ)</span>
         </label>
         <label for="confirmPolicy" class="field-label">কাজে অনুমতি নীতি</label>
         <select id="confirmPolicy" aria-label="কাজে অনুমতি নীতি">
-          <option value="tab_close_only" selected>শুধু ট্যাব বন্ধে অনুমতি, বাকি সব অটো (সাধারণ — প্রস্তাবিত)</option>
-          <option value="delete_payment">শুধু ডিলিট ও পেমেন্টে অনুমতি (ট্যাব বন্ধেও অনুমতি, বাকি সব অটো)</option>
-          <option value="delete_only">শুধু ডিলিটে অনুমতি (ট্যাব বন্ধেও অনুমতি, বাকি সব অটো)</option>
-          <option value="standard">সব ঝুঁকিপূর্ণ কাজে অনুমতি (বারবার জিজ্ঞেস করবে)</option>
+          <option value="delete_payment">শুধু ডিলিট ও পেমেন্টে অনুমতি (বাকি সব অটো)</option>
+          <option value="delete_only">শুধু ডিলিটে অনুমতি (বাকি সব অটো)</option>
+          <option value="standard" selected>সব ঝুঁকিপূর্ণ কাজে অনুমতি (সাধারণ — প্রস্তাবিত)</option>
         </select>
-        <p class="hint">নতুন ট্যাব খুলতে কোনো নীতিতেই অনুমতি লাগে না — যত দরকার তত ট্যাব খুলবে। ট্যাব বন্ধ করতে সব নীতিতেই অনুমতি লাগবে (এজেন্টের খোলা ট্যাব হলেও), কার্ডে ট্যাবের শিরোনাম ও ঠিকানা দেখাবে। পাসওয়ার্ড/OTP/পেমেন্ট PIN-এর ঘরে এজেন্ট কখনোই লিখবে না।</p>
         <label for="allowedDomains" class="field-label">অনুমোদিত ডোমেইন (allowed_domains, ঐচ্ছিক)</label>
         <input id="allowedDomains" type="text" placeholder="example.com, *.gov.bd — খালি রাখলে সব সাইট" aria-label="অনুমোদিত ডোমেইন">
         <p class="hint">তালিকা দিলে এজেন্ট শুধু ওই ডোমেইনেই navigate/fetch করতে পারবে। প্রতি ধাপ শেষে প্রগতি ব্রাউজারে সেভ থাকে (গোপন তথ্য ছাড়া), যাতে প্যানেল রিলোড হলেও আগের ধাপ থেকে চালিয়ে যাওয়া যায়। বহু-ঘণ্টার আন-অ্যাটেন্ডেড কাজের জন্য রেপোর <code>scripts/long-run-worker.mjs</code> ব্যবহার করুন।</p>
@@ -493,7 +491,7 @@
           <button type="button" data-mode="ask" aria-label="এই সাইটের অনুমতি Ask">Ask</button>
           <button type="button" data-mode="block" aria-label="এই সাইটের অনুমতি Block">Block</button>
         </div>
-        <p class="hint">Ask (সাধারণ): উপরের অনুমতি নীতি অনুযায়ী চলবে — সাধারণ নীতিতে (শুধু ট্যাব বন্ধে অনুমতি) বারবার জিজ্ঞেস করবে না। Allow: জিজ্ঞেস না করে করবে ("সব ঝুঁকিপূর্ণ কাজে অনুমতি" নীতিতে পেমেন্ট/মোছায় তবু জিজ্ঞেস করবে), তবে ট্যাব বন্ধে (close_tab) সব নীতি ও Allow-তেও অনুমতি চাইবে, আর পাসওয়ার্ড/OTP/কার্ডে থামবে। Block: এই সাইটে এজেন্ট চলবে না, এই সাইটে যাওয়াও আটকাবে।</p>
+        <p class="hint">Ask (সাধারণ): পাঠানো/কেনা/মোছার মতো কাজে আগে জিজ্ঞেস করবে। Allow: জিজ্ঞেস না করে করবে, তবে পেমেন্ট/মোছার কাজে তবু জিজ্ঞেস করবে, আর পাসওয়ার্ড/OTP/কার্ডে থামবে। Block: এই সাইটে এজেন্ট চলবে না।</p>
       </div>
 
       <div class="settings-footer">

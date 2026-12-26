@@ -1356,10 +1356,7 @@ if (typeof globalThis !== 'undefined') {
     deadline: 0,
     runId: 0,
     routeCache: {},
-    /* Fail closed until the stored list is actually read: an
-     * invalid-only list blocks every domain, whereas [] would
-     * mean unrestricted before load / after a storage error. */
-    allowedDomains: ['__allowed_domains_unreadable__'],
+    allowedDomains: [],
     recipes: [],
     /* Save/start stay disabled until settings are loaded: saving
      * from the empty pre-load state would wipe saved keys. */
@@ -1429,7 +1426,7 @@ if (typeof globalThis !== 'undefined') {
     showBadges: false,
     fastResearch: true,
     compactA11y: true,
-    confirmPolicy: 'tab_close_only',
+    confirmPolicy: 'standard',
     modeTab: 'browser', serverPairingId: '', codingSessionId: '',
     codingMessages: [], theme: 'auto',
     wakeLock: null,
@@ -1652,7 +1649,6 @@ if (typeof globalThis !== 'undefined') {
     /* Defence in depth: never screenshot a known customer page,
      * even if a caller forgets the shouldUseVisionFallback gate. */
     if (state.customerDataTabId != null && tab.id === state.customerDataTabId) return '';
-    if (!Logic.domainAllowed(tab.url, state.allowedDomains)) return '';
     var somShown = false;
     try {
       var somRes = await withTimeout(sendToTab(tab.id, { type: 'show-som', maxMarks: 40 }), 1200, 'show-som').catch(function () { return null; });
@@ -1662,24 +1658,9 @@ if (typeof globalThis !== 'undefined') {
       }
       var res = await withTimeout(api.runtime.sendMessage({
         type: 'capture-visible-tab',
-        tabId: tab.id,
         windowId: typeof tab.windowId === 'number' ? tab.windowId : null
       }), 5000, 'capture-visible-tab');
       if (res && res.ok && Logic.sanitizeCaptureDataUrl(res.dataUrl)) {
-        /* Re-check after capture: the tab may have navigated to a
-         * customer/disallowed page while capture was in flight —
-         * that image must never reach the model. */
-        var afterTab = api.tabs && api.tabs.get
-          ? await tabOp(api.tabs.get(tab.id), 'tabs.get')
-              .catch(function () { return null; })
-          : tab;
-        if (!afterTab || afterTab.id !== tab.id ||
-            afterTab.active !== true || afterTab.url !== tab.url ||
-            (state.customerDataTabId != null &&
-             afterTab.id === state.customerDataTabId) ||
-            !Logic.domainAllowed(afterTab.url, state.allowedDomains)) {
-          return '';
-        }
         return Logic.sanitizeCaptureDataUrl(res.dataUrl);
       }
     } catch (e) {} finally {
@@ -2515,59 +2496,21 @@ if (typeof globalThis !== 'undefined') {
       if (a11yEl) a11yEl.checked = state.compactA11y;
     } catch (e) {}
     try {
-      /* One-time migration: a stored 'standard' from before the
-       * tab_close_only default cannot be told apart from the old
-       * default, so it becomes tab_close_only once and the flag
-       * is written; re-selecting 'standard' in Settings after
-       * that sticks (see Logic.migrateConfirmPolicy). */
-      var cpData = await storageGet(
-        ['confirmPolicy', 'confirmPolicyMigration']);
-      var cpMigration = Logic.migrateConfirmPolicy(cpData || {});
-      state.confirmPolicy = cpMigration.policy;
-      if (cpMigration.changed) {
-        storageSet({
-          confirmPolicy: state.confirmPolicy,
-          confirmPolicyMigration: cpMigration.migrationVersion
-        }).catch(function () {});
-      }
+      var cpData = await storageGet(['confirmPolicy']);
+      var savedPolicy = cpData && cpData.confirmPolicy;
+      state.confirmPolicy = (savedPolicy === 'delete_only' || savedPolicy === 'delete_payment' || savedPolicy === 'standard')
+        ? savedPolicy : 'standard';
       var cpEl = $('confirmPolicy');
       if (cpEl) cpEl.value = state.confirmPolicy;
-    } catch (e) {
-      /* Storage unreadable: fail SAFE for this session. The
-       * stored policy might be 'standard' (ask on everything),
-       * so never fall back to the permissive tab_close_only
-       * default — use 'standard' until settings can be read,
-       * and show that in the Settings select. Not persisted:
-       * the stored choice is untouched. */
-      state.confirmPolicy = 'standard';
-      var cpElFallback = $('confirmPolicy');
-      if (cpElFallback) cpElFallback.value = state.confirmPolicy;
-      try { log('⛔ অনুমতি নীতি পড়া যায়নি — নিরাপত্তার জন্য এই সেশনে "সব ঝুঁকিপূর্ণ কাজে অনুমতি" (standard) চলবে। সেটিংস আবার খুলে দেখুন।', 'err'); } catch (e2) {}
-    }
+    } catch (e) {}
     try {
       var gdData = await storageGet(['allowedDomains', 'baRecipes']);
-      var storedAllowed = gdData && gdData.allowedDomains;
-      if (Array.isArray(storedAllowed)) {
-        state.allowedDomains = storedAllowed;
-      } else if (typeof storedAllowed === 'string') {
-        state.allowedDomains = storedAllowed.split(/[\s,]+/).filter(Boolean);
-      } else if (storedAllowed === undefined) {
-        state.allowedDomains = []; /* never set: unrestricted */
-      } else {
-        /* Corrupt value: fail closed, never silently unrestricted. */
-        state.allowedDomains = ['__allowed_domains_unreadable__'];
-      }
+      state.allowedDomains = Array.isArray(gdData && gdData.allowedDomains)
+        ? gdData.allowedDomains : [];
       state.recipes = Logic.pruneRecipes(gdData && gdData.baRecipes);
       var adEl = $('allowedDomains');
       if (adEl) adEl.value = (state.allowedDomains || []).join(', ');
-    } catch (e) {
-      /* Storage read failed: keep the fail-closed sentinel so a
-       * hiccup cannot drop the operator's domain restriction. */
-      state.allowedDomains = ['__allowed_domains_unreadable__'];
-      var adEl2 = $('allowedDomains');
-      if (adEl2) adEl2.value = state.allowedDomains.join(', ');
-      try { log('⛔ allowed_domains তালিকা পড়া যায়নি — নিরাপত্তার জন্য সব domain আটকানো আছে। তালিকা আবার লিখে সেভ করুন।', 'err'); } catch (e2) {}
-    }
+    } catch (e) {}
     state.settingsVersion = Number(data.baSettingsVersion) || 0;
     state.keyTombstones =
       Fix.normalizeTombstones(data.baKeyTombstones);
@@ -3648,7 +3591,6 @@ if (typeof globalThis !== 'undefined') {
           customerDataTabId: state.customerDataTabId,
           tabId: t.id,
           taintMap: taintMap || null,
-          allowedDomains: state.allowedDomains,
           url: t.url || '',
           now: Date.now()
         };
@@ -3670,7 +3612,6 @@ if (typeof globalThis !== 'undefined') {
       var captureTabId = t.id, captureUrl = t.url || '';
       var res = await withTimeout(api.runtime.sendMessage({
         type: 'capture-visible-tab',
-        tabId: captureTabId,
         windowId: typeof t.windowId === 'number' ? t.windowId : null
       }), 5000, 'capture-visible-tab').catch(function () { return null; });
       if (!res || !res.ok || !res.dataUrl) return;
@@ -4639,12 +4580,6 @@ if (typeof globalThis !== 'undefined') {
    * page is never scripted or replaced. A normal tab is updated
    * in place and brought to the front. */
   async function navigateWorkTab(tab, url) {
-    /* Last-line guard for every caller: a disallowed destination
-     * is never navigated to, even if a caller forgot the
-     * confirmationDecision domain check. */
-    if (!Logic.domainAllowed(url, state.allowedDomains)) {
-      throw new Error('domain-not-allowed');
-    }
     if (!tab || Logic.isRestrictedTabUrl(tab.url) || !Logic.isWebTab(tab)) {
       var created = await tabOp(api.tabs.create({ url: url, active: true }),
         'tabs.create');
@@ -4968,14 +4903,6 @@ if (typeof globalThis !== 'undefined') {
 
   /* ---------- agent loop ---------- */
 
-  /* SSRF scope, honestly: isPublicHttpUrl judges the LITERAL
-   * hostname only. Extension JS has no DNS resolution/pinning API,
-   * so a public name that resolves (or rebinds) to a LAN address
-   * cannot be detected here — fetch would follow DNS. The real
-   * gates are allowedDomains (operator-approved hosts only),
-   * credentials:'omit', and manual redirects re-validated per hop;
-   * literal private/LAN/localhost hosts are blocked outright. Do
-   * not describe this as full DNS-rebinding protection. */
   async function fetchPublicPageSafe(rawUrl, deadline) {
     if (!Logic.domainAllowed(rawUrl, state.allowedDomains)) {
       return { ok: false, error: 'domain-not-allowed' };
@@ -4991,11 +4918,7 @@ if (typeof globalThis !== 'undefined') {
       var currentUrl = rawUrl;
       var res = null;
       for (var hop = 0; hop <= 3; hop++) {
-        /* allowed_domains is re-checked before EVERY hop is
-         * fetched (initial URL and each redirect target alike),
-         * never only on the landed response. */
-        if (!Logic.isPublicHttpUrl(currentUrl) ||
-            !Logic.domainAllowed(currentUrl, state.allowedDomains)) {
+        if (!Logic.isPublicHttpUrl(currentUrl)) {
           return { ok: false, error: 'blocked-redirect' };
         }
         res = await fetch(currentUrl, {
@@ -5026,10 +4949,7 @@ if (typeof globalThis !== 'undefined') {
         return { ok: false, error: 'blocked-redirect' };
       }
       var finalUrl = currentUrl;
-      if (!Logic.isPublicHttpUrl(finalUrl) ||
-          !Logic.domainAllowed(finalUrl, state.allowedDomains)) {
-        return { ok: false, error: 'blocked-redirect' };
-      }
+      if (!Logic.isPublicHttpUrl(finalUrl)) return { ok: false, error: 'blocked-redirect' };
       if (!res.ok) return { ok: false, error: 'http-' + res.status };
       var ct = String((res.headers && res.headers.get('content-type')) || '').toLowerCase();
       if (ct && !/(text\/|application\/json|application\/xml|\+xml)/.test(ct)) {
@@ -5199,19 +5119,10 @@ if (typeof globalThis !== 'undefined') {
 
   function describeAction(action, snapshot) {
     var el = snapshot && (snapshot.elements || []).find(function (e) { return e.ref === action.ref; });
-    var label = el ? '"' + Logic.redactSensitiveText(
-      Logic.redactCustomerText(el.label || '')) + '"'
-      : (action.ref ? '[' + action.ref + ']' : '');
-    /* Typed customer/secret values never enter the log/history
-     * (history is resent to the model on later steps). */
-    var typeText = el && (Logic.isSecretElement(el) ||
-        Logic.customerFieldCategory(el) || el.shopFilled)
-      ? '[গোপন]'
-      : Logic.redactSensitiveText(
-          Logic.redactCustomerText(action.text || ''));
+    var label = el ? '"' + Logic.redactSensitiveText(el.label || '') + '"' : (action.ref ? '[' + action.ref + ']' : '');
     switch (action.a) {
       case 'click': return 'ক্লিক: ' + label;
-      case 'type': return 'লেখা ' + label + ': "' + typeText + '"' + (action.submit ? ' + Enter' : '');
+      case 'type': return 'লেখা ' + label + ': "' + Logic.redactSensitiveText(action.text || '') + '"' + (action.submit ? ' + Enter' : '');
       case 'scroll': return 'স্ক্রল ' + (action.dir === 'up' ? 'উপরে' : 'নিচে');
       case 'navigate': return 'যাওয়া: ' + Logic.redactUrl(action.url);
       case 'new_tab': return 'নতুন ট্যাব: ' + Logic.redactUrl(action.url);
@@ -5278,33 +5189,10 @@ if (typeof globalThis !== 'undefined') {
     var routeSteps = [];
     var routeChanges = [];
     var routeCacheable = !Logic.hasSensitiveText(goal);
-    /* Recipe learning is separate from the route cache: type/
-     * select steps belong in a recipe (value as placeholder)
-     * even though they must never enter the route cache. Any
-     * unverified/confirm/customer/secret step poisons the whole
-     * recipe — a partial recipe is never saved or replayed. */
-    var recipeSteps = [];
-    var recipeChanges = [];
-    var recipeCacheable = !Logic.hasSensitiveText(goal) &&
-      !Logic.textHasCustomerData(goal);
-    var recipeReplay = null;
-    var recipeReplayIndex = 0;
-    var recipeInputValues = {};
     var replay = null;
     var replayEntry = null;
     var replayIndex = 0;
     var startOrigin = '';
-    var startUrl = '';
-    /* URLs this run has actually visited (pinned tab), newest
-     * last: the predicted back target. Unknown back target +
-     * allowlist = blocked before goBack. */
-    var visitedUrls = [];
-    var prevSnapshotForDiff = null;
-    /* Last snapshot actually sent to the model + delta run
-     * length: rrweb-style delta sends only changed elements
-     * against it; a full aria snapshot resets the counter. */
-    var prevSentSnapshot = null;
-    var stepsSinceFullSnapshot = 0;
     var startSignature = '';
     var currentStep = 0;
     var runOutcome = 'finished';
@@ -5445,8 +5333,6 @@ if (typeof globalThis !== 'undefined') {
       /* Correction invalidates the cached/local plan for this task. */
       replay = null;
       localAction = null;
-      recipeReplay = null;
-      recipeCacheable = false;
       routeCacheable = false;
       if (startOrigin) {
         var cacheKey = Logic.routeCacheKey(startOrigin, originalGoal);
@@ -5594,31 +5480,14 @@ if (typeof globalThis !== 'undefined') {
           'অথবা "ফেসবুক চালাও"-এর মতো করে বলুন — নতুন ট্যাবে খুলে দেব।', 'err');
         return;
       }
-      /* allowed_domains enforced at the very start: a disallowed
-       * work tab is never pinned, previewed, snapshotted or sent
-       * to the model. The one exception is a local navigate away
-       * to an allowed destination (destination gate below). */
-      var localNavToAllowed = !!(localAction &&
-        localAction.a === 'navigate' &&
-        Logic.domainAllowed(localAction.url, state.allowedDomains));
-      if (cand.tab && Logic.allowedDomainsConfigured(state.allowedDomains) &&
-          !Logic.domainAllowed(cand.tab.url, state.allowedDomains) &&
-          !localNavToAllowed) {
-        log('কাজের ট্যাবের ডোমেইন অনুমোদিত তালিকায় নেই, থামলাম: ' +
-          Logic.originOf(cand.tab.url), 'err');
-        return;
-      }
       if (cand.tab) {
         state.pinnedTabId = cand.tab.id;
         state.pinnedSource = cand.source;
         state.lastTabId = cand.tab.id;
         showPinned(cand.tab, cand.source);
         log('কাজের ট্যাব: ' + Logic.originOf(cand.tab.url) + ' — "' +
-          Logic.redactCustomerText(
-            Logic.cleanText(cand.tab.title || '', 80)) + '"', 'step');
+          Logic.cleanText(cand.tab.title || '', 80) + '"', 'step');
         startOrigin = Logic.originOf(cand.tab.url);
-        startUrl = cand.tab.url || '';
-        if (startUrl) visitedUrls.push(startUrl);
       }
       persistRunState('running');
       /* Mini overlay up for the whole run: mic always available
@@ -5637,34 +5506,20 @@ if (typeof globalThis !== 'undefined') {
           log('আগের সংরক্ষিত পথ যাচাই-হওয়া নয় — সেটা চালানো হবে না, মডেল দিয়ে এগোচ্ছি।', 'step');
         }
         var knownRecipe = cand.tab &&
-          Logic.findRecipe(state.recipes, cand.tab.url, goal, Date.now());
+          Logic.findRecipe(state.recipes, cand.tab.url, goal);
         if (knownRecipe && !replay) {
-          var recipeInputs = Logic.recipeInputValues(goal, knownRecipe.steps);
-          if (recipeInputs.ok) {
-            recipeReplay = knownRecipe;
-            recipeReplayIndex = 0;
-            recipeInputValues = recipeInputs.values;
-            log('এই শুরুর পেজের recipe পাওয়া গেছে (' +
-              knownRecipe.steps.length +
-              ' ধাপ) — locator যাচাই করে আবার চালাচ্ছি, ' +
-              'কোনো ব্যক্তিগত মান সংরক্ষিত নেই।', 'step');
-          } else {
-            log('recipe আছে, কিন্তু লেখার মান লক্ষ্যে উদ্ধৃতি ("…") ' +
-              'দিয়ে দেওয়া নেই — নিরাপত্তার জন্য মডেল দিয়ে এগোচ্ছি।',
-              'step');
-          }
+          log('এই পেজের recipe জানা আছে (' + knownRecipe.steps.length +
+            ' ধাপ) — locator মিলিয়ে মডেল এগোবে, মান সংরক্ষিত নেই।', 'step');
         }
       }
       var localCreatesTab = !!(localAction &&
         localAction.a === 'navigate' &&
         (!cand.tab || Logic.isRestrictedTabUrl(cand.tab.url)));
       if (cand.tab && cand.source === 'fallback' && !localCreatesTab && state.confirmPolicy === 'standard') {
-        /* Only the opt-in 'standard' policy asks about a guessed
-         * (fallback) work tab; the tab_close_only default (and
-         * delete_*) start without this prompt — the pinned tab is
-         * still shown in the log/panel before work begins. A local
-         * navigate that opens a NEW tab (from a restricted tab)
-         * also skips it: the guessed tab is untouched. */
+        /* A guessed tab needs approval before the agent reads/acts
+         * on it. Only a local navigate that opens a NEW tab (from a
+         * restricted tab) skips this: the guessed tab is untouched
+         * and the destination confirmation below is the gate. */
         var okTab = await confirmCard({
           tier: 'yellow', allowSessionApprove: false,
           origin: Logic.originOf(cand.tab.url),
@@ -5736,17 +5591,6 @@ if (typeof globalThis !== 'undefined') {
             state.interrupt.phase = 'executing';
             var navRes = await navigateWorkTab(cand.tab, localAction.url);
             startOrigin = Logic.originOf(localAction.url);
-            var localNavLanded = state.pinnedTabId != null
-              ? await waitForTabReady(state.pinnedTabId, deadline, 6000)
-              : null;
-            if (localNavLanded &&
-                !Logic.domainAllowed(localNavLanded.url,
-                  state.allowedDomains)) {
-              log('redirect হয়ে অনুমোদিত তালিকার বাইরের ডোমেইনে ' +
-                'পৌঁছেছে — এজেন্ট থামল: ' +
-                Logic.originOf(localNavLanded.url), 'err');
-              return;
-            }
             if (navRes.created) {
               log('নতুন ট্যাবে খোলা হয়েছে: ' +
                 Logic.redactUrl(localAction.url), 'step');
@@ -5756,22 +5600,6 @@ if (typeof globalThis !== 'undefined') {
             return;
           }
         } else if (localAction) { /* back: tabs.goBack, no injection */
-          /* No run history yet, so the back target is unknown:
-           * with an allowlist set that fails closed BEFORE goBack
-           * loads a possibly disallowed page. */
-          var localBackDecision = Logic.confirmationDecision({
-            action: localAction, mode: localMode, origin: startOrigin,
-            currentUrl: cand.tab ? cand.tab.url : '',
-            siteModes: runSettings.siteModes,
-            confirmPolicy: state.confirmPolicy,
-            allowedDomains: state.allowedDomains, backTargetUrl: ''
-          });
-          if (localBackDecision.blocked) {
-            log(Logic.friendlyErrorBn(localBackDecision.blocked) +
-              ' পেছনের পেজ অনুমোদিত কিনা জানা নেই বলে পেছনে যাওয়া হয়নি।',
-              'err');
-            return;
-          }
           var localBeforeUrl = cand.tab.url;
           state.interrupt.phase = 'executing';
           try {
@@ -5913,47 +5741,12 @@ if (typeof globalThis !== 'undefined') {
           return;
         }
         var snapshot = snapRes.snapshot;
-        /* Redirect during snapshot: the snapshot's own URL must
-         * also be allowed before anything from it is used. */
-        if (snapshot.url &&
-            !Logic.domainAllowed(snapshot.url, state.allowedDomains)) {
-          log('redirect হয়ে অনুমোদিত তালিকার বাইরের ডোমেইনে ' +
-            'পৌঁছেছে — এজেন্ট থামল: ' + Logic.originOf(snapshot.url),
-            'err');
-          return;
-        }
-        if (visitedUrls[visitedUrls.length - 1] !== tab.url) {
-          visitedUrls.push(tab.url);
-          if (visitedUrls.length > 50) visitedUrls.shift();
-        }
-        /* Customer marking happens immediately on every snapshot
-         * (model, replay and local branches alike), so preview/
-         * vision gates see it before any capture is attempted.
-         * Read-only confirmation text counts, not just inputs. */
-        var customerDataPage = Logic.snapshotHasCustomerData(snapshot);
-        state.customerDataTabId = customerDataPage ? tab.id : null;
-        if (customerDataPage) {
-          clearPreviewImage();
-          recipeCacheable = false;
-        }
-        /* Snapshot diff (wired): an element-identical snapshot on
-         * the same URL/title/excerpt is abbreviated for the model
-         * even if the full signature drifted on hashes alone. */
-        var snapDiff = prevSnapshotForDiff
-          ? Logic.snapshotDiff(prevSnapshotForDiff, snapshot) : null;
-        var diffUnchanged = !!(snapDiff && snapDiff.unchanged &&
-          prevSnapshotForDiff.url === snapshot.url &&
-          prevSnapshotForDiff.title === snapshot.title &&
-          (prevSnapshotForDiff.excerpt || '') ===
-            (snapshot.excerpt || ''));
-        prevSnapshotForDiff = snapshot;
         if (!startSignature) startSignature = Logic.snapshotSignature(snapshot);
 
         var safety = Logic.classifySafety(snapshot);
         if (safety.pause) {
           var safetyKey = Logic.safetyAckKey(snapshot, origin);
           routeCacheable = false; /* a route through a secret step is never cached */
-          recipeCacheable = false;
           if (!safetyAcknowledged.has(safetyKey)) {
             log('সংবেদনশীল ধাপ পাওয়া গেছে (' + safety.reasons.join(', ') + ') — থামলাম।', 'step');
             persistRunState('paused');
@@ -6000,60 +5793,14 @@ if (typeof globalThis !== 'undefined') {
             delete action.fingerprint;
             laneName = 'সংরক্ষিত পথ';
           }
-        } else if (recipeReplay &&
-            recipeReplayIndex < recipeReplay.steps.length) {
-          /* Deterministic recipe replay: exactly-one locator match
-           * per step, placeholder values only from the current
-           * goal's quotes. Any mismatch abandons the recipe to
-           * the model — never guess a ref. */
-          if (customerDataPage) {
-            log('কাস্টমারের তথ্যসহ পেজে recipe চালানো হবে না — ' +
-              'মডেল দিয়ে এগোচ্ছি।', 'step');
-            recipeReplay = null;
-          } else {
-            var recipeResolved = Logic.resolveRecipeStep(
-              recipeReplay.steps[recipeReplayIndex],
-              snapshot.elements, recipeInputValues, recipeReplayIndex);
-            if (recipeResolved.ok) {
-              action = recipeResolved.action;
-              laneName = 'recipe';
-              if (recipeResolved.healed) {
-                /* Self-heal: an alternative locator matched
-                 * when the primary did not. Promote it in the
-                 * stored recipe so the next replay tries the
-                 * working locator first. */
-                var healedStep = Logic.promoteRecipeLocator(
-                  recipeReplay.steps[recipeReplayIndex],
-                  recipeResolved.locatorIndex);
-                recipeReplay.steps[recipeReplayIndex] = healedStep;
-                var healKey = recipeReplay.key;
-                var healIdx = recipeReplayIndex;
-                state.recipes = (state.recipes || []).map(function (r) {
-                  if (r.key !== healKey) return r;
-                  var steps = r.steps.slice();
-                  steps[healIdx] = healedStep;
-                  return Object.assign({}, r, { steps: steps });
-                });
-                state.recipes = Logic.pruneRecipes(
-                  state.recipes, Date.now());
-                storageSet({ baRecipes: state.recipes })
-                  .catch(function () {});
-                log('recipe self-heal: বিকল্প locator (' +
-                  recipeResolved.via + ') দিয়ে মিলেছে — ' +
-                  'পরের বারের জন্য সেটাই আগে রাখা হলো।', 'step');
-              }
-            } else {
-              log('recipe-এর locator মিলছে না (' +
-                recipeResolved.reason + ') — মডেল দিয়ে এগোচ্ছি।',
-                'step');
-              recipeReplay = null;
-            }
-          }
         }
         if (!action) {
           var signature = Logic.snapshotSignature(snapshot);
-          var unchanged = signature === prevSignature || diffUnchanged;
+          var unchanged = signature === prevSignature;
           prevSignature = signature;
+          var customerDataPage = Logic.snapshotHasCustomerData(snapshot);
+          state.customerDataTabId = customerDataPage ? tab.id : null;
+          if (customerDataPage) clearPreviewImage();
           var visDecision = Logic.shouldUseVisionFallback({
             visionEnabled: state.visionFallback,
             customerDataPage: customerDataPage,
@@ -6073,7 +5820,7 @@ if (typeof globalThis !== 'undefined') {
           }
           if (customerDataPage) {
             notice = (notice ? notice + ' ' : '') +
-              'শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ: ঘরের মান/radio-checkbox-select-এর বাছাই/পেজের লেখা/শিরোনাম/স্ক্রিনশট মডেলে পাঠানো হয়নি (শুধু নিয়ন্ত্রণের লেবেল গেছে, ব্যক্তিগত মান ঢাকা)।';
+              'শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ: ঘরের মান/radio-checkbox-select-এর বাছাই/পেজের লেখা/স্ক্রিনশট মডেলে পাঠানো হয়নি (ঠিকানা/শিরোনাম/লেবেল গেছে)।';
           }
           if (!(snapshot.elements || []).length) {
             notice = notice || 'পেজ থেকে কোনো উপাদান পাওয়া যায়নি (DOM খালি/canvas হতে পারে)। ' +
@@ -6089,26 +5836,6 @@ if (typeof globalThis !== 'undefined') {
                   Logic.domainAllowed(t.url, state.allowedDomains);
               }), tab.id, panelUrlNow);
           } catch (tabListErr) {}
-          /* Speed layer: Playwright-style aria snapshot by
-           * default (compactA11y setting), and when only a
-           * small part of the page changed since the snapshot
-           * the model last saw, an rrweb-style delta of just
-           * the changed elements (stable refs). Customer
-           * pages, URL/dialog changes and every
-           * DELTA_MAX_STEPS steps force a full snapshot. */
-          var useDelta = !!state.compactA11y &&
-            Logic.shouldSendDelta(prevSentSnapshot, snapshot, {
-              stepsSinceFull: stepsSinceFullSnapshot });
-          var snapshotText = useDelta
-            ? Logic.formatSnapshotDelta(prevSentSnapshot, snapshot)
-            : Logic.formatSnapshot(snapshot, {
-                unchanged: unchanged,
-                aria: !!state.compactA11y,
-                compact: false
-              });
-          prevSentSnapshot = snapshot;
-          stepsSinceFullSnapshot = useDelta
-            ? stepsSinceFullSnapshot + 1 : 0;
           var messages = Logic.buildMessages({
             goal: goal,
             history: correctionContext
@@ -6118,7 +5845,10 @@ if (typeof globalThis !== 'undefined') {
             notice: notice,
             openTabsText: openTabsText,
             researchNotesText: Logic.formatResearchNotes(researchNotes),
-            snapshotText: snapshotText,
+            snapshotText: Logic.formatSnapshot(snapshot, {
+              unchanged: unchanged,
+              compact: !!state.compactA11y
+            }),
             imageDataUrl: capUrl
           });
           notice = '';
@@ -6169,34 +5899,18 @@ if (typeof globalThis !== 'undefined') {
             };
             state.routeCache = Logic.pruneRouteCache(state.routeCache);
             persistRouteCacheMerged();
-          } else if (routeSteps.length && !replay) {
-            log('শেষ অবস্থা যাচাই হয়নি বলে এই পথ সংরক্ষণ করা হলো না।', 'step');
-          }
-          /* Recipe save is decoupled from the route cache (type
-           * steps poison the route cache but belong in a recipe
-           * as placeholders) and keyed by the START url, so the
-           * next run on that start page actually hits it. Same
-           * verified-done bar: every step observably changed the
-           * page and the final state differs from the start. */
-          if (startUrl && !replay && !recipeReplay && !localAction &&
-              !customerDataPage && Fix.shouldCacheRoute({
-                routeCacheable: recipeCacheable, steps: recipeSteps,
-                changes: recipeChanges, startSignature: startSignature,
-                finalSignature: finalSignature, replay: false,
-                local: false, sensitive: Logic.hasSensitiveText(goal)
-              })) {
-            var recipe = Logic.makeRecipe(startUrl, goal, recipeSteps,
-              Date.now(), { finalSignature: finalSignature });
+            /* Stagehand-style recipe: locator steps, values as
+             * placeholders, never customer data. */
+            var recipe = Logic.snapshotHasCustomerData(snapshot) ? null
+              : Logic.makeRecipe(tab.url, goal, routeSteps);
             if (recipe) {
               state.recipes = Logic.pruneRecipes(
                 [recipe].concat((state.recipes || []).filter(
-                  function (r) { return r.key !== recipe.key; })),
-                Date.now());
+                  function (r) { return r.key !== recipe.key; })));
               storageSet({ baRecipes: state.recipes }).catch(function () {});
-              log('recipe সংরক্ষণ হলো (' + recipe.steps.length +
-                ' ধাপ, শুরুর পেজ থেকে) — পরের বার locator যাচাই ' +
-                'করে আবার চলবে।', 'step');
             }
+          } else if (routeSteps.length && !replay) {
+            log('শেষ অবস্থা যাচাই হয়নি বলে এই পথ সংরক্ষণ করা হলো না।', 'step');
           }
           if (!Logic.hasSensitiveText(goal)) {
             state.lastCompletedWorkflow = {
@@ -6223,14 +5937,6 @@ if (typeof globalThis !== 'undefined') {
           history.push({ summary: summary + ' → গোপন ঘরে লেখা আটকানো হয়েছে' });
           continue;
         }
-        /* No secret store / placeholder resolution exists: a
-         * {{secret:…}} type action is blocked, never typed. */
-        if (action.a === 'type' && Logic.hasSecretPlaceholder(action.text)) {
-          notice = 'গোপন মানের placeholder লেখা যাবে না — গোপন ধাপ ব্যবহারকারী নিজে করবেন। অন্য পথ নাও বা ask দাও।';
-          history.push({ summary: summary + ' → গোপন placeholder আটকানো হয়েছে' });
-          if (recipeReplay) recipeReplay = null;
-          continue;
-        }
 
         var sig = Logic.actionSignature(action);
         if (cancelled.has(sig)) {
@@ -6255,25 +5961,6 @@ if (typeof globalThis !== 'undefined') {
           return;
         }
 
-        /* Switch/back destinations are resolved BEFORE the
-         * decision so allowed_domains gates them early, not
-         * after the tab has already switched/gone back. */
-        var switchTargetUrl = '';
-        var preSwitchTarget = null;
-        if (action.a === 'switch_tab') {
-          preSwitchTarget = await tabOp(api.tabs.get(action.tabId),
-            'tabs.get').catch(function () { return null; });
-          switchTargetUrl = preSwitchTarget ? preSwitchTarget.url || '' : '';
-        }
-        var backTargetUrl = '';
-        if (action.a === 'back') {
-          for (var vi = visitedUrls.length - 1; vi >= 0; vi--) {
-            if (visitedUrls[vi] !== tab.url) {
-              backTargetUrl = visitedUrls[vi];
-              break;
-            }
-          }
-        }
         /* Confirmation: consequential click/submit, payment/delete
          * even in Allow mode, and risky navigate (cross-origin,
          * private/LAN, credential URL, http). Block origin blocks. */
@@ -6282,16 +5969,13 @@ if (typeof globalThis !== 'undefined') {
           origin: origin, currentUrl: tab.url, siteModes: runSettings.siteModes,
           createdTabIds: agentCreatedTabIds,
           confirmPolicy: state.confirmPolicy,
-          allowedDomains: state.allowedDomains,
-          targetUrl: switchTargetUrl, backTargetUrl: backTargetUrl
+          allowedDomains: state.allowedDomains
         });
-        if ((replay || recipeReplay) &&
-            (decision.confirm || decision.blocked)) {
+        if (replay && (decision.confirm || decision.blocked)) {
           /* A cached step that now needs confirmation is not replayed
            * silently: abandon the cache, let the model decide. */
           log('সংরক্ষিত পথে এখন অনুমতি লাগবে — মডেল দিয়ে এগোচ্ছি।', 'step');
           replay = null;
-          recipeReplay = null;
           step--;
           continue;
         }
@@ -6304,18 +5988,11 @@ if (typeof globalThis !== 'undefined') {
           notice = 'ওই ঠিকানা/কাজ অনুমোদিত নয়। অন্য পথ নাও বা ask দাও।';
           continue;
         }
-        /* Approved close-tab identity (origin+path shown on the
-         * card), re-checked at execution: the tab may navigate
-         * while the card is up, and approval for the old page
-         * must not close a different one. */
-        var approvedCloseIdentity = '';
         if (decision.confirm) {
           var tierInfo = Logic.actionRiskTier({
             action: action, target: target, mode: mode,
             origin: origin, currentUrl: tab.url, siteModes: runSettings.siteModes,
-            confirmPolicy: state.confirmPolicy,
-            allowedDomains: state.allowedDomains,
-            targetUrl: switchTargetUrl, backTargetUrl: backTargetUrl
+            confirmPolicy: state.confirmPolicy
           });
           var cardOrigin = (action.a === 'navigate' ||
               action.a === 'new_tab' || action.a === 'fetch_page')
@@ -6349,48 +6026,14 @@ if (typeof globalThis !== 'undefined') {
               ancestorRaw.map(function (d) {
                 return Logic.redactDestination(d, tab.url);
               }));
-            /* close_tab always asks (every policy, agent-created
-             * tabs too): the card must say WHICH tab — title +
-             * redacted URL when the tab can be read, else its id.
-             * Title/URL go through the same customer/sensitive
-             * redaction as every other card/log surface. */
-            var closeTabLabel = '';
-            if (action.a === 'close_tab') {
-              var closeInfo = await tabOp(api.tabs.get(action.tabId),
-                'tabs.get').catch(function () { return null; });
-              if (stopped()) return;
-              approvedCloseIdentity =
-                Logic.tabCloseIdentity(closeInfo);
-              if (closeInfo && (closeInfo.title || closeInfo.url)) {
-                cardOrigin = Logic.originOf(closeInfo.url || '') ||
-                  cardOrigin;
-                var closeTitle = Logic.redactSensitiveText(
-                  Logic.redactCustomerText(
-                    Logic.cleanText(closeInfo.title || '', 80)));
-                closeTabLabel = 'ট্যাব বন্ধ: ' +
-                  (closeTitle ? '"' + closeTitle + '" ' : '') +
-                  Logic.redactUrl(closeInfo.url || '');
-              } else {
-                closeTabLabel = 'ট্যাব বন্ধ: #' + action.tabId;
-              }
-            }
             var approved = await confirmCard({
               origin: cardOrigin,
-              label: action.a === 'close_tab'
-                ? closeTabLabel
-                : (action.a === 'navigate'
-                  ? 'অন্য পেজে যাওয়া: ' + Logic.redactUrl(action.url)
-                  : (target ? Logic.redactSensitiveText(
-                      Logic.redactCustomerText(target.label || '')) : summary)),
+              label: action.a === 'navigate'
+                ? 'অন্য পেজে যাওয়া: ' + Logic.redactUrl(action.url)
+                : (target ? Logic.redactSensitiveText(target.label || '') : summary),
               destination: destRaw ? Logic.redactDestination(destRaw, tab.url) : '',
               destinations: cardDests,
-              text: action.a === 'type' && target &&
-                  (Logic.isSecretElement(target) ||
-                   Logic.customerFieldCategory(target) || target.shopFilled)
-                ? '[গোপন]'
-                : (action.a === 'type'
-                  ? Logic.redactSensitiveText(
-                      Logic.redactCustomerText(action.text || '')) : ''),
+              text: action.a === 'type' ? Logic.redactSensitiveText(action.text || '') : '',
               tier: tierInfo.tier,
               allowSessionApprove: tierInfo.allowSessionApprove
             });
@@ -6420,20 +6063,6 @@ if (typeof globalThis !== 'undefined') {
         state.interrupt.phase = 'executing';
         var result;
         var execStart = Date.now();
-        /* Tab ids before a click/type, so a JS window.open to a
-         * disallowed domain is caught right after the action
-         * instead of being discovered (or read) later. */
-        var preActionTabIds = null;
-        if (Logic.allowedDomainsConfigured(state.allowedDomains) &&
-            (action.a === 'click' || action.a === 'type')) {
-          var preTabs = await tabOp(api.tabs.query({}), 'tabs.query')
-            .catch(function () { return null; });
-          if (preTabs) {
-            preActionTabIds = new Set(preTabs.map(function (t) {
-              return t && t.id;
-            }));
-          }
-        }
         if (action.a === 'navigate') {
           try {
             /* Restricted current tab -> new active tab + repin;
@@ -6474,13 +6103,6 @@ if (typeof globalThis !== 'undefined') {
           result = { ok: true,
             change: landed && landed.url !== beforeUrl ? 'navigated' : 'no_change' };
         } else if (action.a === 'new_tab') {
-          if (!Logic.domainAllowed(action.url, state.allowedDomains)) {
-            log('নতুন ট্যাবের ডোমেইন অনুমোদিত তালিকায় নেই — খোলা হয়নি।',
-              'err');
-            history.push({ summary: summary + ' → ডোমেইন আটকানো হয়েছে' });
-            notice = 'ওই ডোমেইন অনুমোদিত নয়। অন্য পথ নাও বা ask দাও।';
-            continue;
-          }
           if (!Logic.isPublicHttpUrl(action.url)) {
             log('নিরাপত্তার কারণে এই ঠিকানায় নতুন ট্যাব খোলা হয়নি।', 'err');
             history.push({ summary: summary + ' → অনিরাপদ URL আটকানো হয়েছে' });
@@ -6512,18 +6134,6 @@ if (typeof globalThis !== 'undefined') {
               if (state.miniVisible && !state.miniUserHidden) {
                 miniSend('mini-show', state.miniText, state.miniCollapsed);
               }
-            }
-            var openedLanded = openedTab && typeof openedTab.id === 'number'
-              ? await tabOp(api.tabs.get(openedTab.id), 'tabs.get')
-                  .catch(function () { return null; })
-              : null;
-            if (openedLanded &&
-                !Logic.domainAllowed(openedLanded.url,
-                  state.allowedDomains)) {
-              log('নতুন ট্যাব redirect হয়ে অনুমোদিত তালিকার বাইরে ' +
-                'গেছে — এজেন্ট থামল: ' +
-                Logic.originOf(openedLanded.url), 'err');
-              return;
             }
             result = { ok: true, change: 'navigated', url: action.url };
           } catch (ntErr) {
@@ -6565,18 +6175,6 @@ if (typeof globalThis !== 'undefined') {
             if (!closeTarget || (panelSelfUrl && closeTarget.url && closeTarget.url.indexOf(panelSelfUrl) === 0)) {
               history.push({ summary: summary + ' → প্যানেল/অজানা ট্যাব বন্ধ আটকানো' });
               notice = 'প্যানেল ট্যাব বা অজানা ট্যাব বন্ধ করা যাবে না।';
-              continue;
-            }
-            /* TOCTOU re-check: close only the page the user
-             * approved on the card. If the tab navigated (or its
-             * identity could not be captured) since approval, do
-             * not close — the model may re-propose close_tab and
-             * the user gets a fresh card for the current page. */
-            if (!Logic.closeTabIdentityMatches(
-                approvedCloseIdentity, closeTarget)) {
-              log('⛔ ট্যাবটা অনুমতির পর বদলে গেছে (অন্য পেজে গেছে) — বন্ধ করা হয়নি। বন্ধ করতে হলে আবার অনুমতি লাগবে।', 'err');
-              history.push({ summary: summary + ' → অনুমতির পর ট্যাব বদলে যাওয়ায় বন্ধ আটকানো' });
-              notice = 'ট্যাবটা অনুমতির পর অন্য পেজে চলে গেছে, তাই বন্ধ করা হয়নি। এখনকার পেজটাই বন্ধ করতে চাইলে আবার close_tab প্রস্তাব করো — ব্যবহারকারী নতুন করে অনুমতি দেবেন।';
               continue;
             }
             await tabOp(api.tabs.remove(action.tabId), 'tabs.remove');
@@ -6644,48 +6242,6 @@ if (typeof globalThis !== 'undefined') {
           (modelMs ? ' (মডেল ' + modelMs + 'ms' : ' (লোকাল') +
           ', কাজ ' + execMs + 'ms)', 'step');
 
-        /* Landed-domain check for EVERY action (navigate/click/
-         * type-submit/back/switch/new_tab redirects included):
-         * if the work tab — or a tab the action just opened — is
-         * now outside allowed_domains, stop before its content
-         * is snapshotted or sent to the model. */
-        if (Logic.allowedDomainsConfigured(state.allowedDomains)) {
-          var landedTab = state.pinnedTabId != null
-            ? await tabOp(api.tabs.get(state.pinnedTabId), 'tabs.get')
-                .catch(function () { return null; })
-            : null;
-          if (landedTab && Logic.isWebTab(landedTab) &&
-              !Logic.isRestrictedTabUrl(landedTab.url) &&
-              !Logic.domainAllowed(landedTab.url, state.allowedDomains)) {
-            log('কাজের পর অনুমোদিত তালিকার বাইরের ডোমেইনে ' +
-              'পৌঁছেছে — এজেন্ট থামল: ' +
-              Logic.originOf(landedTab.url), 'err');
-            return;
-          }
-          if (action.a === 'back' && landedTab) {
-            while (visitedUrls.length > 1 &&
-                visitedUrls[visitedUrls.length - 1] !== landedTab.url) {
-              visitedUrls.pop();
-            }
-          }
-          if (preActionTabIds) {
-            var postTabs = await tabOp(api.tabs.query({}), 'tabs.query')
-              .catch(function () { return null; });
-            var badNewTab = (postTabs || []).find(function (t) {
-              return t && !preActionTabIds.has(t.id) &&
-                Logic.isWebTab(t) &&
-                !Logic.isRestrictedTabUrl(t.url) &&
-                !Logic.domainAllowed(t.url, state.allowedDomains);
-            });
-            if (badNewTab) {
-              log('কাজের ফলে অনুমোদিত তালিকার বাইরের ডোমেইনে ' +
-                'নতুন ট্যাব খুলেছে — এজেন্ট থামল: ' +
-                Logic.originOf(badNewTab.url), 'err');
-              return;
-            }
-          }
-        }
-
         if (result && result.restricted) {
           log(RESTRICTED_TAB_BN, 'err');
           return;
@@ -6702,8 +6258,6 @@ if (typeof globalThis !== 'undefined') {
         }
         if (result && result.stale) {
           routeCacheable = false; /* unexpected page change: route unverified */
-          recipeCacheable = false;
-          recipeReplay = null;
           staleCount++;
           log('পেজ বদলে গেছে, আবার দেখছি (' + staleCount + ')…', 'step');
           history.push({ summary: summary + ' → পেজ বদলে গিয়েছিল, আবার দেখা হচ্ছে' });
@@ -6800,46 +6354,6 @@ if (typeof globalThis !== 'undefined') {
                 'পেজ দেখে কাজ শেষ হলে done দাও, না হলে বাকিটা করো।';
             }
           }
-        } else if (recipeReplay) {
-          if ((change === 'no_change' && action.a !== 'wait') ||
-              change === 'error') {
-            log('recipe-এর ধাপে বদল হয়নি — মডেল দিয়ে এগোচ্ছি।',
-              'step');
-            recipeReplay = null;
-            recipeCacheable = false;
-          } else {
-            recipeReplayIndex++;
-            if (recipeReplayIndex >= recipeReplay.steps.length) {
-              /* Verified completion only: final page signature must
-               * match the one recorded when the recipe was learned.
-               * Otherwise the model verifies — done is not claimed. */
-              var recipeVerifyRes = state.pinnedTabId != null
-                ? await sendToTab(state.pinnedTabId, { type: 'snapshot' })
-                    .catch(function () { return null; })
-                : null;
-              if (stopped()) return;
-              var recipeFinal = recipeVerifyRes && recipeVerifyRes.ok
-                ? Logic.snapshotSignature(recipeVerifyRes.snapshot) : '';
-              if (recipeReplay.finalSignature && recipeFinal &&
-                  recipeReplay.finalSignature === recipeFinal) {
-                state.recipes = Logic.touchRecipe(
-                  state.recipes, recipeReplay.key, Date.now());
-                storageSet({ baRecipes: state.recipes })
-                  .catch(function () {});
-                runOutcome = 'done';
-                log('recipe শেষ — শেষ অবস্থা যাচাই হয়েছে, ' +
-                  'কাজ সম্পন্ন।', 'done');
-                return;
-              }
-              log('recipe শেষ হলেও শেষ অবস্থা যাচাই হয়নি — ' +
-                'মডেল দিয়ে যাচাই করছি।', 'step');
-              recipeReplay = null;
-              recipeCacheable = false;
-              notice = 'recipe চালানো হয়েছে কিন্তু শেষ অবস্থা ' +
-                'যাচাই হয়নি। পেজ দেখে কাজ শেষ হলে done দাও, ' +
-                'না হলে বাকিটা করো।';
-            }
-          }
         } else if (!localAction) {
           var rstep2 = { a: action.a };
           if (target && !Logic.isSecretElement(target) &&
@@ -6868,57 +6382,6 @@ if (typeof globalThis !== 'undefined') {
             routeSteps.push(rstep2);
             routeChanges.push(effectiveChange);
           } else routeCacheable = false;
-          /* Recipe learning: locator + placeholder only. The typed
-           * value itself is never copied into the recipe step;
-           * sanitizeRecipeStep/makeRecipe reject personal labels,
-           * submit/secret/customer steps and unsafe URLs, and any
-           * such step poisons the whole recipe. */
-          var recipeStep = null;
-          if (action.a === 'click' || action.a === 'type') {
-            var isSelectTarget = target &&
-              (String(target.tag || '').toLowerCase() === 'select' ||
-               target.role === 'combobox' || target.role === 'listbox');
-            recipeStep = {
-              a: action.a === 'type' && isSelectTarget
-                ? 'select' : action.a,
-              label: target
-                ? (target.label || target.placeholder || '') : '',
-              role: target ? target.role || '' : '',
-              tag: target ? target.tag || '' : '',
-              context: target ? target.contextLabel || '' : '',
-              /* Selenium IDE-style alternative locators for
-               * self-heal; buildAlternativeLocators returns []
-               * for secret/customer targets and drops dynamic
-               * or personal locator values. */
-              locators: target
-                ? Logic.buildAlternativeLocators(target) : [],
-              submit: !!action.submit,
-              consequential: !!(target &&
-                (Logic.isConsequentialElement(target) ||
-                 decision.confirm)),
-              secret: !!(target && Logic.isSecretElement(target)),
-              customer: !!(target &&
-                (Logic.customerFieldCategory(target) ||
-                 target.shopFilled)) || customerDataPage
-            };
-          } else if (action.a === 'navigate') {
-            recipeStep = { a: 'navigate', url: action.url };
-          } else if (action.a === 'scroll') {
-            recipeStep = { a: 'scroll', dir: action.dir };
-          } else if (action.a === 'wait') {
-            recipeStep = { a: 'wait', ms: action.ms };
-          } else if (action.a === 'back') {
-            recipeStep = { a: 'back' };
-          }
-          if (recipeStep && !decision.confirm && !customerDataPage &&
-              Fix.POSITIVE_CHANGES.indexOf(effectiveChange) !== -1 &&
-              Logic.makeRecipe(startUrl || tab.url, goal,
-                recipeSteps.concat([recipeStep]))) {
-            recipeSteps.push(recipeStep);
-            recipeChanges.push(effectiveChange);
-          } else {
-            recipeCacheable = false;
-          }
         }
         if (localAction && !localDone) {
           localDone = true;
@@ -7121,17 +6584,9 @@ if (typeof globalThis !== 'undefined') {
       storageSet({ baCodingSessionId: state.codingSessionId }).catch(function () {});
     }
     updateCodingSessionLabel();
-    /* Coding goals go to the server: a raw customer name/number
-     * in the goal (or in earlier session messages restored from
-     * storage) is masked before anything is sent or persisted. */
-    var safeGoal = Logic.redactPersonalGoalText(goal);
     var prompt = modeTab === 'website'
-      ? 'একটি সম্পূর্ণ ওয়েবসাইট বানাও: ' + safeGoal
-      : safeGoal;
-    state.codingMessages = state.codingMessages.map(function (m) {
-      return { role: m.role,
-        content: Logic.redactPersonalGoalText(m.content || '') };
-    });
+      ? 'একটি সম্পূর্ণ ওয়েবসাইট বানাও: ' + goal
+      : goal;
     state.codingMessages.push({ role: 'user', content: prompt });
     state.codingMessages = state.codingMessages.slice(-24);
     log(goal, 'me');
@@ -7169,14 +6624,8 @@ if (typeof globalThis !== 'undefined') {
         } else if (ev.type === 'ask_question' && ev.questionId) {
           questionCard(ev).then(function (ans) {
             if (!ans || ans === false) ans = { answers: {}, skipped: true };
-            var safeAnswers = {};
-          Object.keys(ans.answers || {}).forEach(function (k) {
-            safeAnswers[k] = (ans.answers[k] || []).map(function (v) {
-              return Logic.redactPersonalGoalText(String(v));
-            });
-          });
-          return Nexus.answerQuestion(fetch, state.serverPairingId,
-              ev.questionId, safeAnswers, ans.skipped);
+            return Nexus.answerQuestion(fetch, state.serverPairingId,
+              ev.questionId, ans.answers, ans.skipped);
           }).catch(function () {});
         } else if (ev.type === 'error' && ev.error) {
           log('সার্ভার: ' + Logic.redactSensitiveText(String(ev.error)).slice(0, 300), 'err');
@@ -7201,8 +6650,7 @@ if (typeof globalThis !== 'undefined') {
       renderDiffCard(res.text);
       state.codingMessages.push({ role: 'assistant', content: res.text.slice(0, 8000) });
       storageSet({ baCodingMessages: state.codingMessages.slice(-12).map(function (m) {
-        return { role: m.role,
-          content: Logic.redactPersonalGoalText(m.content) };
+        return { role: m.role, content: Logic.redactSensitiveText(m.content) };
       }) }).catch(function () {});
     }
     setStatus('প্রস্তুত');
@@ -7608,7 +7056,7 @@ if (typeof globalThis !== 'undefined') {
     var promptBtn = $('hybrid-prompt-btn');
     if (promptBtn) promptBtn.addEventListener('click', async function () {
       var goal = ($('hybrid-goal') || {}).value || '';
-      var clean = (typeof Logic !== 'undefined' && Logic.redactPersonalGoalText) ? Logic.redactPersonalGoalText(goal) : goal;
+      var clean = (typeof Logic !== 'undefined' && Logic.redactSensitiveText) ? Logic.redactSensitiveText(goal) : goal;
       var prompt = HY.buildBuilderPrompt(clean);
       if (!prompt) { hybridStatus('আগে বাংলায় ওয়েবসাইটের বর্ণনা লিখুন।'); return; }
       var out = $('hybrid-prompt'); if (out) out.value = prompt;
@@ -9616,13 +9064,7 @@ if (typeof globalThis !== 'undefined') {
   if (confirmPolicyEl) {
     confirmPolicyEl.addEventListener('change', function () {
       state.confirmPolicy = Logic.normalizeConfirmPolicy(confirmPolicyEl.value);
-      /* An explicit choice (incl. re-selecting 'standard' after
-       * the one-time migration) always sticks: write the
-       * migration flag with it so no later load re-migrates. */
-      storageSet({
-        confirmPolicy: state.confirmPolicy,
-        confirmPolicyMigration: Logic.CONFIRM_POLICY_MIGRATION_VERSION
-      }).catch(function () {});
+      storageSet({ confirmPolicy: state.confirmPolicy }).catch(function () {});
     });
   }
   var allowedDomainsEl = $('allowedDomains');

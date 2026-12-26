@@ -109,11 +109,9 @@ test('delete_only policy skips payment confirmation and confirms only Delete act
 
 test('panel and content wire confirmPolicy setting and captcha visibility', () => {
   assert.match(panelHtml, /id="confirmPolicy"/);
-  assert.match(panelHtml, /value="tab_close_only" selected/);
+  assert.match(panelHtml, /value="standard" selected/);
   assert.match(panelHtml, /value="delete_only"/);
-  assert.match(panelHtml, /value="standard"/);
-  assert.doesNotMatch(panelHtml, /value="standard" selected/);
-  assert.match(panelJs, /confirmPolicy: 'tab_close_only'/);
+  assert.match(panelJs, /confirmPolicy: 'standard'/);
   assert.match(panelJs, /confirmPolicy: state\.confirmPolicy/);
   assert.match(contentJs, /visible: nestedVisible\(caps\[c\]\)/);
 });

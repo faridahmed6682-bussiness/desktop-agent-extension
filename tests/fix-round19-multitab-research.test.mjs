@@ -28,7 +28,7 @@ test('validateAction accepts multi-tab and fetch_page actions safely', () => {
   assert.equal(Logic.validateAction({ a: 'fetch_page', url: 'javascript:alert(1)' }).ok, false);
 });
 
-test('confirmationDecision always gates close_tab, agent-created tabs included', () => {
+test('confirmationDecision gates close_tab for user tabs and allows agent-created tabs', () => {
   const userTab = Logic.confirmationDecision({
     action: { a: 'close_tab', tabId: 7 },
     createdTabIds: new Set([9])
@@ -39,10 +39,9 @@ test('confirmationDecision always gates close_tab, agent-created tabs included',
     action: { a: 'close_tab', tabId: 9 },
     createdTabIds: new Set([9])
   });
-  assert.equal(agentTab.confirm, true);
-  assert.equal(agentTab.reason, 'close-tab');
+  assert.equal(agentTab.confirm, false);
 
-  const privateFetch = Logic.confirmationDecision({ confirmPolicy: 'standard',
+  const privateFetch = Logic.confirmationDecision({
     action: { a: 'fetch_page', url: 'http://127.0.0.1:8080/secret' },
     origin: 'https://example.com'
   });

@@ -126,8 +126,8 @@ test('PIN wipe/reset + lock covers gov inputs and scan-apply', () => {
   /* Failed PIN change keeps the old key (no plaintext fallback). */
   assert.match(shop, /profileKey = oldKey; profileSalt = oldSalt;/);
   const scanSrc = read('src/scan.js');
-  assert.match(scanSrc, /if \(scanLocked \|\| globalThis\.__baShopProfilesLocked\)/);
-  assert.match(scanSrc, /applyBtn\.disabled = scanLocked/);
+  assert.match(scanSrc, /if \(globalThis\.__baShopProfilesLocked\)/);
+  assert.match(scanSrc, /applyBtn\.disabled = !!globalThis\.__baShopProfilesLocked/);
   assert.match(scanSrc, /if \(!el \|\| el\.disabled\)/);
 });
 
@@ -171,7 +171,7 @@ test('preview screenshot blocked: customer/tainted/pause, stale cleared', () => 
   assert.match(fn, /previewScreenshotAllowed\(gateOpts\(taintMap\)\)/);
   assert.match(fn, /Re-check after capture/);
   assert.match(fn, /clearPreviewImage\(\)/);
-  assert.match(panel, /if \(customerDataPage\) \{\s+clearPreviewImage\(\);/);
+  assert.match(panel, /if \(customerDataPage\) clearPreviewImage\(\);/);
   assert.match(panel, /state\.customerDataTabId != null && tab\.id === state\.customerDataTabId\) return '';/);
 });
 
@@ -190,7 +190,7 @@ test('blood B- and gender Other synonyms', () => {
     { value: '', text: 'Select blood group', selected: true },
     { value: '1', text: 'B+' },
     { value: '2', text: 'B-' },
-  ], 'B Negative'), { action: 'fill', index: 2, count: 1 });
+  ], 'B Negative'), { action: 'fill', index: 2 });
   for (const v of ['Other', 'Others', 'Other Gender', 'Others Gender',
     'Third Gender', 'অন্যান্য', 'তৃতীয় লিঙ্গ', 'হিজড়া', 'Hijra']) {
     assert.equal(Shop.canonicalChoice(v), 'other', v);

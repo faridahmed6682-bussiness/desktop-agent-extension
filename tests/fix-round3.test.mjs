@@ -86,7 +86,7 @@ test('formaction captured and gated; JS Log in/Verify/Show-password confirm', ()
   assert.match(content, /defaultSubmitAction/);
   const base = { origin: 'https://a.com', currentUrl: 'https://a.com/page', siteModes: {} };
   const click = (target, mode = 'allow') => Logic.confirmationDecision(
-    { confirmPolicy: 'standard', action: { a: 'click', ref: 1 }, target, mode, ...base });
+    { action: { a: 'click', ref: 1 }, target, mode, ...base });
   /* /pay is a sensitive path (red): cross-origin (yellow) must
    * not mask it. */
   assert.equal(click({ tag: 'button', type: 'submit', label: 'Go',
@@ -98,7 +98,7 @@ test('formaction captured and gated; JS Log in/Verify/Show-password confirm', ()
   assert.equal(click({ tag: 'button', type: 'button', label: 'Verify' }).confirm, true);
   assert.equal(click({ tag: 'button', type: 'button', label: 'Show password' }).reason, 'auth');
   assert.equal(click({ tag: 'button', type: 'button', label: 'Next' }).confirm, false);
-  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard', action: { a: 'type', ref: 1, text: 'x', submit: true },
+  assert.equal(Logic.confirmationDecision({ action: { a: 'type', ref: 1, text: 'x', submit: true },
     target: inp({ label: 'Username', formContext: { id: 'login-form', action: '' } }),
     mode: 'allow', ...base }).confirm, true, 'login submit confirms in Allow');
 });

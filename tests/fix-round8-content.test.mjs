@@ -8,9 +8,9 @@ const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const content = read('src/content.js');
 const base = { origin: 'https://a.com', currentUrl: 'https://a.com/page', siteModes: {} };
 const click = (target, mode = 'allow') => Logic.confirmationDecision(
-  { confirmPolicy: 'standard', action: { a: 'click', ref: 1 }, target, mode, ...base });
+  { action: { a: 'click', ref: 1 }, target, mode, ...base });
 const typeSubmit = (target, mode = 'allow') => Logic.confirmationDecision(
-  { confirmPolicy: 'standard', action: { a: 'type', ref: 1, text: 'hi', submit: true }, target, mode, ...base });
+  { action: { a: 'type', ref: 1, text: 'hi', submit: true }, target, mode, ...base });
 
 /* P0. Button/span inside <a href=/delete> inherits the ancestor
  * href for the gate and the fingerprint. */

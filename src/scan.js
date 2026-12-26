@@ -241,119 +241,10 @@
     }
     return done(bytes, false, 'unknown');
   }
-  /* allowed_domains (mirror of logic.js domainAllowed): empty list =
-   * unrestricted; exact host or "*.domain" subdomains only; an
-   * invalid-only list fails closed. The scan server must be listed
-   * before a customer image is routed through it. */
-  function normalizeAllowedDomains(list) {
-    var out = [];
-    (Array.isArray(list) ? list : String(list || '').split(/[\s,]+/))
-      .forEach(function (raw) {
-        var d = String(raw || '').trim().toLowerCase()
-          .replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.$/, '');
-        if (!d || d === '*') return;
-        if (!/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) &&
-            !/^\d+\.\d+\.\d+\.\d+$/.test(d)) return;
-        if (out.indexOf(d) === -1 && out.length < 50) out.push(d);
-      });
-    return out;
-  }
-  function domainAllowed(url, allowedDomains) {
-    var rawCount = (Array.isArray(allowedDomains) ? allowedDomains
-      : String(allowedDomains || '').split(/[\s,]+/))
-      .filter(function (x) { return String(x || '').trim(); }).length;
-    var list = normalizeAllowedDomains(allowedDomains);
-    if (!rawCount) return true;
-    if (!list.length) return false;
-    var host;
-    try {
-      var du = new URL(String(url || ''));
-      if (du.protocol !== 'https:' && du.protocol !== 'http:') return false;
-      if (du.username || du.password) return false;
-      host = du.hostname.toLowerCase().replace(/\.$/, '');
-    } catch (e) { return false; }
-    if (!host) return false;
-    return list.some(function (d) {
-      if (d.indexOf('*.') === 0) {
-        var base = d.slice(2);
-        return host.length > base.length + 1 &&
-          host.slice(-(base.length + 1)) === '.' + base;
-      }
-      return host === d;
-    });
-  }
-
-  /* Two-customer mixing guard (mirror of shop.js customerConflict):
-   * any profile key differing on both sides conflicts, and a merge
-   * with data on both sides but no matching identity key is
-   * 'unverified' — non-identity leftovers (father/DOB/address)
-   * must not silently merge with the next customer's scan. */
-  var IDENTITY_KEYS = ['nid', 'birthReg', 'phone', 'email', 'name', 'nameBn'];
-  var CONFLICT_KEYS = ['name', 'nameBn', 'father', 'mother', 'dob', 'nid',
-    'phone', 'email', 'address', 'presentAddress', 'permanentAddress',
-    'district', 'upazila', 'postOffice', 'gender', 'religion', 'birthReg',
-    'occupation', 'division', 'quota', 'marital', 'blood', 'sscRoll',
-    'sscReg', 'sscBoard', 'sscYear', 'sscGpa', 'hscRoll', 'hscReg',
-    'hscBoard', 'hscYear', 'hscGpa'];
-  function customerConflict(form, incoming) {
-    var shop = (typeof globalThis !== 'undefined' && globalThis.BrowserAgentShop) || null;
-    if (shop && shop.customerConflict) return shop.customerConflict(form, incoming);
-    function norm(key, v) {
-      var s = bnDigits(String(v || '')).trim().toLowerCase()
-        .replace(/[.,;:()[\]{}'"’]/g, ' ').replace(/\s+/g, ' ').trim();
-      if (key === 'nid' || key === 'birthReg' || key === 'phone') {
-        s = s.replace(/[\s-]/g, '').replace(/^\+880/, '0').replace(/^880(?=1)/, '0');
-      } else if (key === 'dob') {
-        var m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/) ||
-          s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-        if (m) {
-          var y = m[1].length === 4 ? m[1] : m[3];
-          var d = m[1].length === 4 ? m[3] : m[1];
-          s = y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + d).slice(-2);
-        }
-      }
-      return s;
-    }
-    var keys = [], identityMatch = false, formHas = false, incomingHas = false;
-    CONFLICT_KEYS.forEach(function (k) {
-      var a = norm(k, form && form[k]), b = norm(k, incoming && incoming[k]);
-      if (a) formHas = true;
-      if (b) incomingHas = true;
-      if (a && b && a !== b) keys.push(k);
-      if (a && b && a === b && IDENTITY_KEYS.indexOf(k) !== -1) identityMatch = true;
-    });
-    if (!keys.length && formHas && incomingHas && !identityMatch) {
-      return ['unverified'];
-    }
-    return keys;
-  }
-
-  /* Pending server deletions: a QUEUE, not one slot — customer A's
-   * failed DELETE must not be overwritten (and forgotten) when
-   * customer B's also fails. Pure helpers; UI persists ids only. */
-  var DELETE_RETRY_DELAYS_MS = [2000, 5000, 15000, 30000, 60000];
-  function queuePendingDelete(list, id, tok) {
-    var out = (Array.isArray(list) ? list : []).filter(function (x) {
-      return x && x.id && x.id !== id;
-    });
-    if (id) out.push({ id: id, tok: tok || '', attempts: 0 });
-    return out;
-  }
-  function removePendingDelete(list, id) {
-    return (Array.isArray(list) ? list : []).filter(function (x) {
-      return x && x.id !== id;
-    });
-  }
-
   var api = {
     extractScanFields: extractScanFields, SERVER: SERVER,
     hasBangla: hasBangla, isBanglaNameValue: isBanglaNameValue,
-    ocrEngineFor: ocrEngineFor, stripImageMetadata: stripImageMetadata,
-    domainAllowed: domainAllowed, normalizeAllowedDomains: normalizeAllowedDomains,
-    customerConflict: customerConflict,
-    queuePendingDelete: queuePendingDelete,
-    removePendingDelete: removePendingDelete,
-    DELETE_RETRY_DELAYS_MS: DELETE_RETRY_DELAYS_MS
+    ocrEngineFor: ocrEngineFor, stripImageMetadata: stripImageMetadata
   };
   if (typeof globalThis !== 'undefined') globalThis.BrowserAgentScan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -398,9 +289,6 @@
     pasteBtn.className = 'btn-secondary btn-full shop-big';
     pasteBtn.textContent = 'paste করা লেখা থেকে তথ্য বের করুন';
     pasteBtn.addEventListener('click', function () {
-      if (scanLocked || globalThis.__baShopProfilesLocked) {
-        note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return;
-      }
       var fields = extractScanFields(pasteText.value);
       if (!Object.keys(fields).length) { note('লেখা থেকে তথ্য পাওয়া যায়নি — "নাম: …" এভাবে লাইন ধরে paste করুন। ছবিটা উপরে রাখা আছে।'); return; }
       showReview(fields);
@@ -413,52 +301,13 @@
     review.parentNode.insertBefore(fallbackBox, review);
   })();
 
-  function storageGet(keys) {
-    return new Promise(function (res) {
-      if (!ext) return res({});
-      try {
-        var p = ext.storage.local.get(keys, function (v) { res(v || {}); });
-        if (p && p.then) p.then(function (v) { res(v || {}); }, function () { res({}); });
-      } catch (e) { res({}); }
-    });
-  }
-  /* allowed_domains read that FAILS CLOSED: a storage error (or a
-   * corrupt non-list value) must never look like "empty list =
-   * unrestricted" — that silently dropped the operator's domain
-   * restriction exactly when storage hiccuped. Resolves the raw
-   * stored value (array, string, or undefined when never set);
-   * rejects on any read failure. */
-  function allowedDomainsStrict() {
-    return new Promise(function (res, rej) {
-      if (!ext || !ext.storage || !ext.storage.local) {
-        return rej(new Error('allowed-domains-unreadable'));
-      }
-      var settled = false;
-      function done(v) {
-        if (settled) return; settled = true;
-        var val = v && v.allowedDomains;
-        if (val !== undefined && !Array.isArray(val) &&
-            typeof val !== 'string') {
-          return rej(new Error('allowed-domains-corrupt'));
-        }
-        res(val);
-      }
-      function fail() {
-        if (settled) return; settled = true;
-        rej(new Error('allowed-domains-unreadable'));
-      }
-      try {
-        var p = ext.storage.local.get(['allowedDomains'], function (v) {
-          if (ext.runtime && ext.runtime.lastError) return fail();
-          done(v || {});
-        });
-        if (p && p.then) p.then(function (v) { done(v || {}); }, fail);
-      } catch (e) { fail(); }
-    });
-  }
   function token() {
-    return storageGet(['baServerPairingId']).then(function (v) {
-      return v.baServerPairingId || '';
+    return new Promise(function (res) {
+      if (!ext) return res('');
+      try {
+        var p = ext.storage.local.get(['baServerPairingId'], function (v) { res((v && v.baServerPairingId) || ''); });
+        if (p && p.then) p.then(function (v) { res((v && v.baServerPairingId) || ''); }, function () { res(''); });
+      } catch (e) { res(''); }
     });
   }
   function headers(tok) {
@@ -467,41 +316,12 @@
       : { 'Content-Type': 'application/json', 'x-nexus-pairing': tok };
   }
   var timer = null, sessionId = '', tokCache = '', polling = false;
-  var scanGen = 0, pendingDeletes = [], retainedImage = '';
-  var deleteRetryTimer = null;
+  var scanGen = 0, pendingDelete = null, retainedImage = '';
   function stopPoll() { if (timer) { clearInterval(timer); timer = null; } }
-  /* Persist pending deletion IDS (never the image, never a second
-   * copy of the token) so a panel reload still retries them. */
-  function persistPendingDeletes() {
-    if (!ext || !ext.storage) return;
-    try {
-      var p = ext.storage.local.set({
-        baScanPendingDeletes: pendingDeletes.map(function (x) { return x.id; })
-      }, function () {});
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) {}
-  }
-  function scheduleDeleteRetry(attempts) {
-    if (deleteRetryTimer) return;
-    if (attempts > DELETE_RETRY_DELAYS_MS.length) return; /* manual/start retry */
-    var wait = DELETE_RETRY_DELAYS_MS[Math.min(attempts - 1,
-      DELETE_RETRY_DELAYS_MS.length - 1)] || DELETE_RETRY_DELAYS_MS[0];
-    deleteRetryTimer = setTimeout(function () {
-      deleteRetryTimer = null;
-      retryPendingDeletes();
-    }, wait);
-  }
-  /* Explicit client DELETE of a server scan session. 404 = already
-   * gone. Failure joins the pending queue (one entry per session,
-   * never overwritten by the next customer) and auto-retries with
-   * backoff; বাতিল/মুছুন and the next scan start retry it too. */
+  /* Explicit client DELETE of a server scan session. 404 = already gone.
+   * Failure is remembered so বাতিল/মুছুন retries it; never silently dropped. */
   function deleteServer(id, tok) {
-    if (!id) return Promise.resolve(true);
-    if (!tok) {
-      pendingDeletes = queuePendingDelete(pendingDeletes, id, '');
-      persistPendingDeletes();
-      return Promise.resolve(false);
-    }
+    if (!id || !tok) return Promise.resolve(true);
     var opts = { method: 'DELETE', headers: headers(tok), credentials: 'omit', redirect: 'error' };
     var ctl = null;
     if (typeof AbortController !== 'undefined') {
@@ -511,107 +331,37 @@
     return fetch(SERVER + '/api/scan/sessions/' + encodeURIComponent(id), opts)
       .then(function (r) {
         var ok = r.ok || r.status === 404;
-        if (ok) {
-          pendingDeletes = removePendingDelete(pendingDeletes, id);
-          persistPendingDeletes();
-        } else queueFailedDelete(id, tok);
+        if (ok) { if (pendingDelete && pendingDelete.id === id) pendingDelete = null; }
+        else pendingDelete = { id: id, tok: tok };
         return ok;
       })
-      .catch(function () { queueFailedDelete(id, tok); return false; });
-  }
-  function queueFailedDelete(id, tok) {
-    var prev = pendingDeletes.filter(function (x) { return x.id === id; })[0];
-    var attempts = (prev ? prev.attempts || 0 : 0) + 1;
-    pendingDeletes = queuePendingDelete(pendingDeletes, id, tok);
-    pendingDeletes.forEach(function (x) {
-      if (x.id === id) x.attempts = attempts;
-    });
-    persistPendingDeletes();
-    scheduleDeleteRetry(attempts);
-  }
-  function retryPendingDeletes() {
-    if (!pendingDeletes.length) return Promise.resolve(true);
-    var jobs = pendingDeletes.slice().map(function (x) {
-      return deleteServer(x.id, tokCache || x.tok);
-    });
-    return Promise.all(jobs).then(function (results) {
-      return results.every(Boolean);
-    });
+      .catch(function () { pendingDelete = { id: id, tok: tok }; return false; });
   }
   function deleteCurrent() {
     var id = sessionId, tok = tokCache;
     sessionId = '';
     return deleteServer(id, tok);
   }
-  /* Panel (re)load: retry deletions a previous panel session owed. */
-  storageGet(['baScanPendingDeletes', 'baServerPairingId']).then(function (v) {
-    var ids = Array.isArray(v.baScanPendingDeletes) ? v.baScanPendingDeletes : [];
-    if (!ids.length) return;
-    tokCache = v.baServerPairingId || tokCache;
-    ids.forEach(function (id) {
-      if (typeof id === 'string' && id) {
-        pendingDeletes = queuePendingDelete(pendingDeletes, id, tokCache);
-      }
-    });
-    retryPendingDeletes();
-  });
   function clearRetained() {
     retainedImage = '';
-    pasteWanted = false;
     if (previewImg) previewImg.removeAttribute('src');
     if (downloadLink) downloadLink.removeAttribute('href');
     if (fallbackBox) fallbackBox.hidden = true;
     if (pasteWrap) pasteWrap.hidden = true;
     if (pasteText) pasteText.value = '';
   }
-  /* PIN lock hides the scan image + review (NID) rows. shop.js also
-   * hides these elements centrally; this flag is what stops a scan
-   * finishing WHILE locked from un-hiding them, and unlock restores
-   * exactly what this scan still holds. */
-  var scanLocked = !!globalThis.__baShopProfilesLocked;
-  var pasteWanted = false;
-  function refreshScanVisibility() {
-    var review = $('scan-review');
-    var hasReview = !!(review && review.querySelector('.scan-row'));
-    if (fallbackBox) fallbackBox.hidden = scanLocked || !retainedImage;
-    if (pasteWrap) pasteWrap.hidden = scanLocked || !pasteWanted;
-    if (review) review.hidden = scanLocked || !hasReview;
-    var applyBtn = $('scan-apply');
-    if (applyBtn) {
-      applyBtn.hidden = scanLocked || !hasReview;
-      applyBtn.disabled = scanLocked;
-    }
-    var qr = $('scan-qr');
-    if (qr) qr.hidden = scanLocked || !sessionId;
-    var startBtn = $('scan-start');
-    if (startBtn) startBtn.disabled = scanLocked;
-    if (consentBox) consentBox.disabled = scanLocked;
-    var pasteBtn = $('scan-paste-run');
-    if (pasteBtn) pasteBtn.disabled = scanLocked;
-    if (pasteText) pasteText.disabled = scanLocked;
-    if (downloadLink && retainedImage && downloadLink.getAttribute('href')) {
-      downloadLink.hidden = scanLocked;
-    }
-  }
-  document.addEventListener('ba-shop-lock-change', function (e) {
-    scanLocked = !!(e && e.detail && e.detail.locked);
-    refreshScanVisibility();
-    if (scanLocked && retainedImage) {
-      note('🔒 Lock হয়েছে — স্ক্যানের ছবি ও তথ্য লুকানো আছে, unlock করলে আবার দেখা যাবে।');
-    }
-  });
   function showRetained(dataUrl, exifStripped) {
     retainedImage = dataUrl;
     previewImg.src = dataUrl;
     if (exifStripped) { downloadLink.href = dataUrl; downloadLink.hidden = false; }
     else downloadLink.hidden = true;
-    refreshScanVisibility();
+    fallbackBox.hidden = false;
   }
   function showPasteFallback(message) {
-    pasteWanted = true;
-    refreshScanVisibility();
+    pasteWrap.hidden = false;
+    fallbackBox.hidden = false;
     note(message);
-    if (!scanLocked && pasteText.focus) pasteText.focus();
+    if (pasteText.focus) pasteText.focus();
   }
   function showReview(fields) {
     var box = $('scan-review'); box.innerHTML = '';
@@ -620,7 +370,7 @@
       showPasteFallback('ছবি থেকে তথ্য পড়া যায়নি — ছবিটা উপরে রাখা আছে, লেখা paste করুন অথবা পরিষ্কার আলোয় আবার তুলুন।');
       return;
     }
-    pasteWanted = false;
+    pasteWrap.hidden = true;
     keys.forEach(function (k) {
       var row = document.createElement('label'); row.className = 'scan-row';
       var cb = document.createElement('input'); cb.type = 'checkbox';
@@ -632,10 +382,13 @@
       row.appendChild(cb); row.appendChild(lab); row.appendChild(inp);
       box.appendChild(row);
     });
-    /* Locked: review (NID rows) + image stay hidden until unlock. */
-    refreshScanVisibility();
-    note(scanLocked
-      ? '🔒 কাস্টমার তথ্য lock করা — স্ক্যানের ছবি ও তথ্য লুকানো আছে, আগে PIN দিয়ে unlock করুন।'
+    var applyBtn = $('scan-apply');
+    applyBtn.hidden = false;
+    /* Locked customer form: apply stays disabled until unlock
+     * (shop.js renderLockState re-enables it on unlock). */
+    applyBtn.disabled = !!globalThis.__baShopProfilesLocked;
+    note(globalThis.__baShopProfilesLocked
+      ? '🔒 কাস্টমার তথ্য lock করা — আগে PIN দিয়ে unlock করুন, তারপর "ফর্মে বসান" চাপুন। ছবিটা উপরে রাখা আছে।'
       : '✓ তথ্য পড়া হয়েছে — যাচাই/ঠিক করে "ফর্মে বসান" চাপুন। ছবিটা উপরে রাখা আছে।');
   }
 
@@ -714,10 +467,6 @@
   }
 
   $('scan-start').addEventListener('click', function () {
-    if (scanLocked || globalThis.__baShopProfilesLocked) {
-      note('🔒 কাস্টমার তথ্য lock করা — আগে PIN দিয়ে unlock করুন, scan শুরু হয়নি।');
-      return;
-    }
     if (!consentBox.checked) {
       note('আগে কাস্টমারের অনুমতির টিক দিন, তারপর QR শুরু করুন। অনুমতি ছাড়া scan হবে না।');
       return;
@@ -725,41 +474,21 @@
     consentBox.checked = false; /* one consent = one scan */
     var myGen = ++scanGen;
     stopPoll();
-    /* Previous customer's server copy first: current session plus
-     * every queued failed deletion, before a new session exists. */
-    var previousDelete = deleteCurrent().then(function () {
-      return retryPendingDeletes();
-    });
+    var previousDelete = deleteCurrent();
     clearRetained();
     $('scan-review').innerHTML = '';
-    refreshScanVisibility();
+    $('scan-apply').hidden = true;
     var plan = ocrEngineFor({
       tesseract: typeof Tesseract !== 'undefined' && !!(typeof Tesseract !== 'undefined' && Tesseract.recognize),
       textDetector: typeof TextDetector !== 'undefined'
     });
-    Promise.all([token(), allowedDomainsStrict().then(
-      function (v) { return { ok: true, allowed: v }; },
-      function () { return { ok: false }; })]).then(function (both) {
-      var tok = both[0], allowed = both[1] && both[1].allowed;
-      if (!both[1] || !both[1].ok) {
-        note('⛔ allowed_domains তালিকা পড়া যায়নি — নিরাপত্তার জন্য scan শুরু হয়নি, ছবি কোথাও যায়নি। আবার চেষ্টা করুন।');
-        return;
-      }
+    token().then(function (tok) {
       if (myGen !== scanGen) return;
       if (!tok) { note('আগে সেটিংস থেকে Website Builder server-এ pairing login করুন।'); return; }
-      /* allowed_domains: customer image must not route through a
-       * server outside the operator's list. */
-      if (!domainAllowed(SERVER, allowed)) {
-        note('⛔ Scan server (' + new URL(SERVER).host + ') allowed_domains-এর তালিকায় নেই — scan শুরু হয়নি, ছবি কোথাও যায়নি। তালিকায় এই domain যোগ করুন বা তালিকা খালি করুন।');
-        return;
-      }
       tokCache = tok;
       note('QR বানানো হচ্ছে… (server ঘুমিয়ে থাকলে ১ মিনিট লাগতে পারে)' +
         (plan.engine === 'paste' ? ' এই browser-এ OCR নেই, তবু scan চলবে — ছবি এখানে থাকবে, লেখা paste করতে হবে।' : ''));
-      return previousDelete.then(function (deletesOk) {
-        if (!deletesOk && myGen === scanGen) {
-          note('⚠ আগের scan-এর server কপি মোছা এখনো নিশ্চিত হয়নি — নিজে নিজে আবার চেষ্টা চলবে, তবু নতুন QR বানানো হচ্ছে।');
-        }
+      return previousDelete.then(function () {
         return fetch(SERVER + '/api/scan/sessions', {
           method: 'POST', headers: headers(tok), body: '{}',
           credentials: 'omit', redirect: 'error'
@@ -774,7 +503,7 @@
           if (!d.success || !d.id) { note('QR হয়নি — pairing আবার করে চেষ্টা করুন।'); return; }
           sessionId = d.id;
           var myId = d.id, myTok = tok;
-          var img = $('scan-qr'); img.src = d.qr; img.hidden = scanLocked;
+          var img = $('scan-qr'); img.src = d.qr; img.hidden = false;
           note('ফোনে QR scan করে কাগজের ছবি তুলে পাঠান। QR একবারই চলবে, মেয়াদ ২ মিনিট।');
           var deadline = Date.now() + ((globalThis.BrowserAgentShopPlus && globalThis.BrowserAgentShopPlus.QR_TTL_MS) || 2 * 60 * 1000);
           timer = setInterval(function () {
@@ -809,7 +538,7 @@
                   /* Explicit client DELETE after download, before OCR. */
                   deleteServer(myId, myTok).then(function (ok) {
                     if (myGen !== scanGen) return;
-                    if (!ok) note('⚠ ছবি এসেছে, কিন্তু server থেকে মোছা নিশ্চিত হয়নি — নিজে নিজে আবার মোছার চেষ্টা চলবে (ছবি এখানে থাকবে)।');
+                    if (!ok) note('⚠ ছবি এসেছে, কিন্তু server থেকে মোছা নিশ্চিত হয়নি — "বাতিল / মুছুন" চেপে আবার মোছার চেষ্টা করুন।');
                     ocr(image, myGen);
                   });
                 } else if (s && (s.expired || s.success === false)) {
@@ -831,65 +560,28 @@
     $('scan-qr').hidden = true;
     clearRetained();
     $('scan-review').innerHTML = '';
-    refreshScanVisibility();
-    /* Current session AND every queued failed deletion retry here. */
-    var deletion = deleteCurrent().then(function () {
-      return retryPendingDeletes();
-    });
+    $('scan-apply').hidden = true;
+    var deletion = sessionId ? deleteCurrent()
+      : (pendingDelete ? deleteServer(pendingDelete.id, pendingDelete.tok) : Promise.resolve(true));
     note('বাতিল করা হচ্ছে…');
     deletion.then(function (ok) {
       if (myGen !== scanGen) return;
       note(ok ? 'বাতিল — server-এর session মুছে দেওয়া হয়েছে, ছবিও এখান থেকে সরানো হয়েছে।'
-        : '⚠ বাতিল হয়েছে, কিন্তু server থেকে মোছা নিশ্চিত হয়নি — নিজে নিজে আবার চেষ্টা চলবে, আবার "বাতিল / মুছুন"ও চাপতে পারেন।');
+        : '⚠ বাতিল হয়েছে, কিন্তু server থেকে মোছা নিশ্চিত হয়নি — আবার "বাতিল / মুছুন" চাপুন।');
     });
   });
   $('scan-apply').addEventListener('click', function () {
-    if (scanLocked || globalThis.__baShopProfilesLocked) {
+    if (globalThis.__baShopProfilesLocked) {
       note('🔒 কাস্টমার তথ্য lock করা — আগে PIN দিয়ে unlock করুন, তথ্য ফর্মে বসানো হয়নি।');
       return;
-    }
-    var rows = [];
-    document.querySelectorAll('#scan-review .scan-row').forEach(function (row) {
-      var cb = row.querySelector('input[type=checkbox]');
-      var inp = row.querySelector('input[type=text]');
-      if (cb && inp && cb.checked) rows.push(inp);
-    });
-    /* Two-customer guard: applying this scan over a form that still
-     * holds a different customer would mix them (unchecked/leftover
-     * fields keep the old values). Clear everything or abort. */
-    var incoming = {}, formNow = {};
-    rows.forEach(function (inp) { incoming[inp.dataset.key] = inp.value; });
-    /* Whole form, not identity boxes only: father/DOB/address
-     * leftovers are exactly what used to merge silently. */
-    document.querySelectorAll('[id^="shop-f-"]').forEach(function (el) {
-      formNow[el.id.slice('shop-f-'.length)] = el.value;
-    });
-    var conflict = customerConflict(formNow, incoming);
-    if (conflict.length === 1 && conflict[0] === 'unverified') {
-      /* No identity key matches, so same-customer cannot be
-       * proven from the data: operator confirms, else clear/abort
-       * below. Never a silent merge. */
-      if (window.confirm('⚠ ফর্মে আগের তথ্য আছে, কিন্তু এই scan-এর সঙ্গে মিলিয়ে একই কাস্টমার কিনা নিশ্চিত হওয়া যাচ্ছে না। একই কাস্টমার হলে OK চাপুন — তথ্য মিলিয়ে বসবে। অন্য কাস্টমার হলে Cancel চাপুন।')) {
-        conflict = [];
-      }
-    }
-    if (conflict.length) {
-      if (!window.confirm('⚠ ফর্মে আগের কাস্টমারের তথ্য আছে (' + conflict.join(', ') +
-          ' মিলছে না)। OK চাপলে আগের কাস্টমারের সব তথ্য মুছে এই scan-এর তথ্য বসবে; Cancel চাপলে কিছুই বসবে না।')) {
-        note('বাতিল — দুই কাস্টমারের তথ্য মেশানো হয়নি।');
-        return;
-      }
-      document.querySelectorAll('[id^="shop-f-"]').forEach(function (el) {
-        el.value = '';
-      });
-      try {
-        document.dispatchEvent(new CustomEvent('ba-scan-customer-cleared'));
-      } catch (e) {}
     }
     var gate = globalThis.BrowserAgentShopPlus && globalThis.BrowserAgentShopPlus.approvalPlan('scanApply', {});
     if (gate && gate.ok && !window.confirm(gate.message)) { note('বাতিল করা হয়েছে।'); return; }
     var applied = 0, skipped = 0;
-    rows.forEach(function (inp) {
+    document.querySelectorAll('#scan-review .scan-row').forEach(function (row) {
+      var cb = row.querySelector('input[type=checkbox]');
+      var inp = row.querySelector('input[type=text]');
+      if (!cb.checked) return;
       if (inp.dataset.key === 'nameBn' && !isBanglaNameValue(inp.value)) { skipped++; return; }
       if (inp.dataset.key === 'name' &&
           !(/[A-Za-z]/.test(inp.value) && !hasBangla(inp.value))) { skipped++; return; }

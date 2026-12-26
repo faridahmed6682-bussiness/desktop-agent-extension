@@ -16,13 +16,7 @@
     '[contenteditable="plaintext-only"]', '[contenteditable]', '[tabindex]'
   ].join(',');
 
-  var state = { snapshotId: 0, refs: new Map(), stoppedRunId: null,
-    activeRunId: null, openRoots: [],
-    /* Stable refs: same DOM node keeps its [ref=eN] across
-     * snapshots on the same URL, so a delta snapshot can name
-     * only changed elements. Reset on navigation. */
-    refByNode: new WeakMap(), nextRef: 1, refUrl: '',
-    mutationObserver: null, mutationSummary: null };
+  var state = { snapshotId: 0, refs: new Map(), stoppedRunId: null, activeRunId: null, openRoots: [] };
 
   /* Shop customer-page taint (hashed origin+path -> timestamp, no
    * customer values): set when a snapshot sees shop-filled fields,
@@ -1497,159 +1491,6 @@
     return el.name || el.id || '';
   }
 
-  /* Text alternative of a subtree (accName name-from-content):
-   * visible text plus img alt, aria-hidden subtrees skipped
-   * (unless this node is the aria-labelledby/describedby
-   * target itself, where hidden text still names the control).
-   * Field VALUES are never read here — a select's chosen
-   * option or a text field's content is user/customer data,
-   * not a name; only button-type input values (labels) count.
-   * Bounded walk so a huge container cannot stall a snapshot. */
-  function textAlternativeOf(node, referenced) {
-    var parts = [];
-    var budget = { nodes: 200 };
-    var walk = function (n, isRoot) {
-      if (!n || budget.nodes-- <= 0) return;
-      if (n.nodeType === 3) {
-        if (n.textContent && n.textContent.trim()) {
-          parts.push(n.textContent);
-        }
-        return;
-      }
-      if (n.nodeType !== 1) return;
-      if (!isRoot && n.getAttribute &&
-          n.getAttribute('aria-hidden') === 'true') return;
-      var tag = n.tagName.toLowerCase();
-      if (tag === 'img') {
-        if (n.alt) parts.push(n.alt);
-        return;
-      }
-      if (tag === 'input') {
-        var t = (n.type || '').toLowerCase();
-        if (/^(button|submit|reset)$/.test(t) && n.value) {
-          parts.push(n.value);
-        } else if (t === 'image' && n.alt) parts.push(n.alt);
-        return;
-      }
-      if (tag === 'select' || tag === 'textarea' ||
-          tag === 'script' || tag === 'style') return;
-      if (!isRoot && n.getAttribute && n.getAttribute('aria-label')) {
-        parts.push(n.getAttribute('aria-label'));
-        return;
-      }
-      var kids = n.childNodes || [];
-      for (var i = 0; i < kids.length; i++) walk(kids[i], false);
-    };
-    walk(node, true);
-    return Logic.cleanText(parts.join(' '), 300);
-  }
-  function referencedTextOf(el, attr) {
-    var ids = el.getAttribute && el.getAttribute(attr);
-    if (!ids) return [];
-    return ids.split(/\s+/).filter(Boolean).slice(0, 8)
-      .map(function (id) {
-        var n = findById(el, id);
-        if (!n) return '';
-        return (n.getAttribute && n.getAttribute('aria-label')) ||
-          textAlternativeOf(n, true);
-      }).filter(Boolean);
-  }
-  function nativeLabelOf(el) {
-    try {
-      if (el.labels && el.labels.length) {
-        return textAlternativeOf(el.labels[0], false);
-      }
-      if (el.id) {
-        var lab = findLabelFor(el);
-        if (lab) return textAlternativeOf(lab, false);
-      }
-      var tag = el.tagName.toLowerCase();
-      if (tag === 'fieldset') {
-        var legend = el.querySelector('legend');
-        if (legend) return textAlternativeOf(legend, false);
-      }
-      if (tag === 'figure') {
-        var cap = el.querySelector('figcaption');
-        if (cap) return textAlternativeOf(cap, false);
-      }
-      if (tag === 'table') {
-        var tcap = el.querySelector('caption');
-        if (tcap) return textAlternativeOf(tcap, false);
-      }
-    } catch (e) {}
-    return '';
-  }
-  /* Gather the DOM parts; Logic.computeAccessibleName applies
-   * the accName precedence (clean-room, unit-tested). */
-  function accessibleNameOf(el) {
-    var tag = el.tagName.toLowerCase();
-    var type = (el.type || '').toLowerCase();
-    var parts = {
-      tag: tag, type: type, role: roleOf(el),
-      labelledby: referencedTextOf(el, 'aria-labelledby'),
-      ariaLabel: el.getAttribute
-        ? (el.getAttribute('aria-label') || '') : '',
-      nativeLabel: nativeLabelOf(el),
-      contentText: textAlternativeOf(el, false),
-      alt: el.alt || '',
-      altPresent: !!(el.hasAttribute && el.hasAttribute('alt')),
-      value: tag === 'input' &&
-          /^(button|submit|reset)$/.test(type) ? (el.value || '') : '',
-      placeholder: el.placeholder || '',
-      title: el.title || ''
-    };
-    var name = Logic.computeAccessibleName(parts);
-    var desc = Logic.computeAccessibleDescription({
-      describedby: referencedTextOf(el, 'aria-describedby'),
-      ariaDescription: el.getAttribute
-        ? (el.getAttribute('aria-description') || '') : '',
-      title: el.title || ''
-    }, name.source);
-    return { name: name.name, source: name.source,
-      description: desc.description };
-  }
-  function testIdOf(el) {
-    if (!el.getAttribute) return '';
-    return el.getAttribute('data-testid') ||
-      el.getAttribute('data-test') ||
-      el.getAttribute('data-cy') || '';
-  }
-  /* Selenium-style CSS path alternative locator: stable #id
-   * stops the climb, otherwise tag + :nth-of-type segments,
-   * max 6 levels. Class names are deliberately excluded
-   * (volatile utility classes make brittle locators). */
-  function cssPathOf(el) {
-    try {
-      var segments = [];
-      var node = el;
-      for (var depth = 0; node && node.nodeType === 1 && depth < 6;
-          depth++) {
-        var tag = node.tagName.toLowerCase();
-        if (node.id && /^[\w.:-]+$/.test(node.id) &&
-            Logic.digitCount(node.id) < 6) {
-          segments.unshift(tag + '#' + node.id);
-          break;
-        }
-        var seg = tag;
-        var parent = node.parentElement;
-        if (parent) {
-          var sameTag = 0, index = 0;
-          for (var i = 0; i < parent.children.length; i++) {
-            if (parent.children[i].tagName === node.tagName) {
-              sameTag++;
-              if (parent.children[i] === node) index = sameTag;
-            }
-          }
-          if (sameTag > 1) seg += ':nth-of-type(' + index + ')';
-        }
-        segments.unshift(seg);
-        if (tag === 'body' || tag === 'html') break;
-        node = parent;
-      }
-      return segments.join(' > ');
-    } catch (e) { return ''; }
-  }
-
   /* A control's OWN text/value/aria, never its <label>'s text:
    * labelOf() returns the labelling element first, so an innocent
    * "Go" label for a "Pay now" button (or a button whose value is
@@ -1903,15 +1744,6 @@
         fullLabel = (fullLabel ? fullLabel + ' ' : '') + part;
       }
     });
-    /* Accessible name/description join classification too: an
-     * aria-description saying "Pay now" behind an innocent
-     * visible label must reach the consequential/secret gates. */
-    var acc = accessibleNameOf(el);
-    [acc.name, acc.description].forEach(function (part) {
-      if (part && fullLabel.indexOf(part) === -1) {
-        fullLabel = (fullLabel ? fullLabel + ' ' : '') + part;
-      }
-    });
     var formContext = formContextOf(el);
     var ancestorLink = ancestorLinkOf(el);
     var info = {
@@ -1925,22 +1757,6 @@
        * are whitespace-collapsed and Logic.formatSnapshot escapes
        * quoted fields, so aria/title text cannot forge lines. */
       ariaLabel: el.getAttribute ? (el.getAttribute('aria-label') || '') : '',
-      accName: Logic.cleanText(acc.name, 300),
-      accNameSource: acc.source,
-      accDescription: Logic.cleanText(acc.description, 300),
-      testId: Logic.cleanText(testIdOf(el), 120),
-      cssPath: light ? '' : cssPathOf(el),
-      required: !!(el.required ||
-        (el.getAttribute && el.getAttribute('aria-required') === 'true')),
-      readOnly: !!(el.readOnly ||
-        (el.getAttribute && el.getAttribute('aria-readonly') === 'true')),
-      level: (function () {
-        var m = /^h([1-6])$/.exec(tag);
-        if (m) return +m[1];
-        var al = el.getAttribute && el.getAttribute('aria-level');
-        var n = parseInt(al, 10);
-        return n >= 1 && n <= 6 ? n : undefined;
-      })(),
       placeholder: el.placeholder || '',
       title: el.title || '',
       alt: el.alt || '',
@@ -2407,72 +2223,6 @@
     return Logic.cleanText(parts.join(' '), maxLen);
   }
 
-  /* rrweb-style mutation summary between snapshots: COUNTS
-   * and allowlisted attribute names only — never text, never
-   * attribute values, never node names — so the delta the
-   * model sees cannot carry a customer value. Our own overlay
-   * hosts are identity-excluded. The buffer is bounded; a
-   * mutation storm sets truncated instead of growing. */
-  var MUTATION_ATTR_ALLOWLIST = ['class', 'disabled', 'checked',
-    'selected', 'hidden', 'aria-expanded', 'aria-checked',
-    'aria-selected', 'aria-pressed', 'aria-disabled',
-    'aria-hidden', 'open', 'value'];
-  function emptyMutationSummary() {
-    return { addedNodes: 0, removedNodes: 0, attributeChanges: 0,
-      attributes: {}, textChanges: 0, truncated: false };
-  }
-  function ensureMutationObserver() {
-    if (state.mutationObserver ||
-        typeof MutationObserver !== 'function' ||
-        !document.documentElement) return;
-    if (!state.mutationSummary) {
-      state.mutationSummary = emptyMutationSummary();
-    }
-    try {
-      state.mutationObserver = new MutationObserver(function (records) {
-        var sum = state.mutationSummary;
-        if (!sum) return;
-        for (var i = 0; i < records.length; i++) {
-          var rec = records[i];
-          if (rec.target && rec.target.nodeType === 1 &&
-              isOverlayNode(rec.target)) continue;
-          if (sum.addedNodes + sum.removedNodes +
-              sum.attributeChanges + sum.textChanges > 10000) {
-            sum.truncated = true;
-            continue;
-          }
-          if (rec.type === 'childList') {
-            sum.addedNodes += rec.addedNodes
-              ? rec.addedNodes.length : 0;
-            sum.removedNodes += rec.removedNodes
-              ? rec.removedNodes.length : 0;
-          } else if (rec.type === 'attributes') {
-            if (MUTATION_ATTR_ALLOWLIST.indexOf(rec.attributeName) !== -1) {
-              sum.attributeChanges++;
-              sum.attributes[rec.attributeName] =
-                (sum.attributes[rec.attributeName] || 0) + 1;
-            }
-          } else if (rec.type === 'characterData') {
-            sum.textChanges++;
-          }
-        }
-      });
-      state.mutationObserver.observe(document.documentElement, {
-        childList: true, subtree: true, characterData: true,
-        attributes: true, attributeFilter: MUTATION_ATTR_ALLOWLIST
-      });
-    } catch (e) { state.mutationObserver = null; }
-  }
-  /* Drain the summary accumulated since the previous snapshot
-   * and start a fresh window. First snapshot: no window yet. */
-  function drainMutationSummary() {
-    var hadObserver = !!state.mutationObserver;
-    ensureMutationObserver();
-    var sum = hadObserver ? state.mutationSummary : null;
-    state.mutationSummary = emptyMutationSummary();
-    return sum;
-  }
-
   function takeSnapshot(taintUnknown) {
     state.snapshotId += 1;
     var snapshotId = state.snapshotId;
@@ -2534,18 +2284,9 @@
     var ordered = Logic.viewportFirst(folded);
     var elements = [];
     var omitted = snapshotTruncated ? Math.max(0, nodes.length - candidates.length) : 0;
-    if (state.refUrl !== location.href) {
-      state.refByNode = new WeakMap();
-      state.nextRef = 1;
-      state.refUrl = location.href;
-    }
     ordered.forEach(function (item) {
       if (elements.length >= Logic.MAX_REFS) { omitted++; return; }
-      var ref = state.refByNode.get(item.el);
-      if (!ref) {
-        ref = state.nextRef++;
-        state.refByNode.set(item.el, ref);
-      }
+      var ref = elements.length + 1;
       var info = describe(item.el, ref);
       elements.push(info);
       state.refs.set(ref, { el: item.el, info: info });
@@ -2646,9 +2387,7 @@
               otext = Logic.cleanText((nd.getAttribute && nd.getAttribute('aria-label')) || nd.innerText || '', 60);
               if (!otext) continue;
             }
-            var lvlM = /^h([1-6])$/.exec(otag);
-            out.push({ tag: otag, role: orole, text: otext,
-              level: lvlM ? +lvlM[1] : undefined });
+            out.push({ tag: otag, role: orole, text: otext });
           }
         }
       } catch (oe) {}
@@ -2688,7 +2427,6 @@
       /* Page summary withheld at the source on customer pages:
        * excerpt text would repeat the filled name/address/NID. */
       excerpt: customerDataPage ? '' : excerpt,
-      mutations: drainMutationSummary(),
       omitted: omitted
     };
   }

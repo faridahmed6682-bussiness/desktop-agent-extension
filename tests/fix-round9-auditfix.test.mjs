@@ -141,7 +141,7 @@ test('live: rotation backoff grows, total attempts capped at 12', () => {
 
 /* Audit P1-4: confirmation vocabulary. */
 test('vocab: trash/membership/subscription/upgrade/renew/downgrade/exit/unfriend + transliteration confirm', () => {
-  const click = (label, mode) => Logic.confirmationDecision({ confirmPolicy: 'standard',
+  const click = (label, mode) => Logic.confirmationDecision({
     mode, action: { a: 'click' },
     target: { label, tag: 'button', type: 'button' }
   });
