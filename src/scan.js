@@ -64,7 +64,7 @@
     if (!keys.length) { note('ছবি থেকে তথ্য পড়া যায়নি — পরিষ্কার আলোয় আবার তুলুন, অথবা নিজে বসান।'); return; }
     keys.forEach(function (k) {
       var row = document.createElement('label'); row.className = 'scan-row';
-      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true; cb.dataset.key = k;
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = ['nid','phone','birthReg'].indexOf(k) === -1; cb.dataset.key = k;
       var inp = document.createElement('input'); inp.type = 'text'; inp.value = fields[k]; inp.dataset.key = k;
       var lab = document.createElement('span'); lab.textContent = k;
       row.appendChild(cb); row.appendChild(lab); row.appendChild(inp);
@@ -75,6 +75,12 @@
   }
   function ocr(dataUrl) {
     return fetch(dataUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+      if (typeof Tesseract !== 'undefined' && Tesseract.recognize) {
+        note('Offline বাংলা OCR চলছে… ছবি computer-এর বাইরে যাচ্ছে না।');
+        return Tesseract.recognize(blob, 'ben+eng').then(function (r) {
+          showReview(extractScanFields((r && r.data && r.data.text) || ''));
+        });
+      }
       if (typeof TextDetector === 'undefined') {
         note('এই ব্রাউজারে OCR নেই — ছবি কোথাও সেভ করা হয়নি। লেখা paste করে তথ্য বের করুন।');
         return;
@@ -98,8 +104,8 @@
           if (!d.success) { note('QR হয়নি — pairing আবার করে চেষ্টা করুন।'); return; }
           sessionId = d.id;
           var img = $('scan-qr'); img.src = d.qr; img.hidden = false;
-          note('ফোনে QR scan করে কাগজের ছবি তুলে পাঠান। ১০ মিনিটের মধ্যে।');
-          var deadline = Date.now() + 10 * 60 * 1000;
+          note('ফোনে QR scan করে কাগজের ছবি তুলে পাঠান। QR একবারই চলবে, মেয়াদ ২ মিনিট।');
+          var deadline = Date.now() + ((globalThis.BrowserAgentShopPlus && globalThis.BrowserAgentShopPlus.QR_TTL_MS) || 2 * 60 * 1000);
           timer = setInterval(function () {
             if (polling) return;
             if (Date.now() > deadline) { stopPoll(); deleteServer(); note('মেয়াদ শেষ — নতুন QR নিন।'); return; }
@@ -122,6 +128,8 @@
     stopPoll(); deleteServer(); $('scan-qr').hidden = true; note('বাতিল — server-এর session মুছে দেওয়া হয়েছে।');
   });
   $('scan-apply').addEventListener('click', function () {
+    var gate = globalThis.BrowserAgentShopPlus && globalThis.BrowserAgentShopPlus.approvalPlan('scanApply', {});
+    if (gate && gate.ok && !window.confirm(gate.message)) { note('বাতিল করা হয়েছে।'); return; }
     var applied = 0;
     document.querySelectorAll('#scan-review .scan-row').forEach(function (row) {
       var cb = row.querySelector('input[type=checkbox]');

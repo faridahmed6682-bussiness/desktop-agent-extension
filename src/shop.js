@@ -23,6 +23,7 @@
     { key: 'postOffice', bn: 'ডাকঘর / পোস্ট কোড', aliases: ['post office', 'postal code', 'post code', 'ডাকঘর', 'পোস্ট কোড'] },
     { key: 'gender', bn: 'লিঙ্গ', aliases: ['gender', 'sex', 'লিঙ্গ'] },
     { key: 'religion', bn: 'ধর্ম', aliases: ['religion', 'ধর্ম'] },
+    { key: 'birthReg', bn: 'জন্ম নিবন্ধন নম্বর', aliases: ['birth registration', 'জন্ম নিবন্ধন'] },
     { key: 'occupation', bn: 'পেশা', aliases: ['occupation', 'profession', 'পেশা'] }
   ];
 
