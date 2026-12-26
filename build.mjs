@@ -12,7 +12,7 @@ const SHARED_FILES = ['logic.js', 'content.js', 'background.js', 'panel.html', '
 function baseManifest(version) {
   return {
     manifest_version: 3,
-    name: 'Desktop Browser Agent — ডেস্কটপ ব্রাউজার এজেন্ট',
+    name: 'Desktop Browser Agent',
     version,
     description: 'বাংলায় নির্দেশ দিন, এজেন্ট পেজে কাজ করবে। পাসওয়ার্ড/OTP/কার্ডের ধাপে থেমে যাবে।',
     action: { default_title: 'Desktop ব্রাউজার এজেন্ট', default_icon: 'icons/icon-48.png' },
