@@ -5830,7 +5830,11 @@ if (typeof globalThis !== 'undefined') {
           try {
             var allTabsNow = await tabOp(api.tabs.query({}), 'tabs.query');
             var panelUrlNow = api.runtime && api.runtime.getURL ? api.runtime.getURL('panel.html') : '';
-            openTabsText = Logic.formatOpenTabs(allTabsNow, tab.id, panelUrlNow);
+            openTabsText = Logic.formatOpenTabs(
+              (allTabsNow || []).filter(function (t) {
+                return !t || !t.url ||
+                  Logic.domainAllowed(t.url, state.allowedDomains);
+              }), tab.id, panelUrlNow);
           } catch (tabListErr) {}
           var messages = Logic.buildMessages({
             goal: goal,
@@ -5897,7 +5901,8 @@ if (typeof globalThis !== 'undefined') {
             persistRouteCacheMerged();
             /* Stagehand-style recipe: locator steps, values as
              * placeholders, never customer data. */
-            var recipe = Logic.makeRecipe(tab.url, goal, routeSteps);
+            var recipe = Logic.snapshotHasCustomerData(snapshot) ? null
+              : Logic.makeRecipe(tab.url, goal, routeSteps);
             if (recipe) {
               state.recipes = Logic.pruneRecipes(
                 [recipe].concat((state.recipes || []).filter(
@@ -6178,6 +6183,8 @@ if (typeof globalThis !== 'undefined') {
               var remainTabs = await tabOp(api.tabs.query({}), 'tabs.query').catch(function () { return []; });
               var fallbackWeb = (remainTabs || []).find(function (t) {
                 return t && t.id !== action.tabId && Logic.isWebTab(t) &&
+                  Logic.domainAllowed(t.url, state.allowedDomains) &&
+                  Logic.siteModeFor(runSettings.siteModes, Logic.originOf(t.url)) !== 'block' &&
                   !Logic.isRestrictedTabUrl(t.url) &&
                   !(panelSelfUrl && t.url && t.url.indexOf(panelSelfUrl) === 0);
               });

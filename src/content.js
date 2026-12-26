@@ -2661,7 +2661,11 @@
       receivesEvents: !(el.isConnected && isVisible(el) && occluded(el)),
       needsEditable: action.a === 'type',
       editable: !el.readOnly && !el.disabled &&
-        (el.isContentEditable || /^(input|textarea)$/i.test(el.tagName || ''))
+        !(el.getAttribute && el.getAttribute('aria-readonly') === 'true') &&
+        (el.isContentEditable || /^(textarea|select)$/i.test(el.tagName || '') ||
+         (/^input$/i.test(el.tagName || '') &&
+          !/^(checkbox|radio|file|button|submit|reset|image|hidden)$/i
+            .test(el.type || '')))
     };
     var decision = Logic.decideRevalidation(
       { ref: action.ref, fingerprint: entry.info.fingerprint, snapshotId: snapshotId },
@@ -2964,22 +2968,35 @@
         }
         /* Stability: rect must not move across two frames
          * (animated targets are waited out once, then revalidated). */
-        var rectA = viewportRect(el);
-        await new Promise(function (r) {
-          if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(function () { requestAnimationFrame(r); });
-          } else setTimeout(r, 32);
-        });
-        if (stopped()) { hideCursorNow(); return { ok: false, stopped: true, change: 'error' }; }
-        if (!Logic.rectStable(rectA, viewportRect(el), 2)) {
-          await new Promise(function (r) { setTimeout(r, 120); });
-          var stableCheck = revalidate(action, snapshotId, { requireViewport: true });
-          if (stableCheck.decision === 'stale') {
-            hideCursorNow();
-            return { ok: false, stale: true, reason: stableCheck.reason };
+        var stableOk = false;
+        for (var stabTry = 0; stabTry < 5 && !stableOk; stabTry++) {
+          var rectA = viewportRect(el);
+          await new Promise(function (r) {
+            var doneS = false;
+            var fin = function () { if (!doneS) { doneS = true; r(); } };
+            setTimeout(fin, 100);
+            if (typeof requestAnimationFrame === 'function') {
+              requestAnimationFrame(function () {
+                requestAnimationFrame(fin);
+              });
+            }
+          });
+          if (stopped()) { hideCursorNow(); return { ok: false, stopped: true, change: 'error' }; }
+          stableOk = Logic.rectStable(rectA, viewportRect(el), 2);
+          if (!stableOk) {
+            await new Promise(function (r) { setTimeout(r, 120); });
           }
-          el = stableCheck.el;
         }
+        if (!stableOk) {
+          hideCursorNow();
+          return { ok: false, stale: true, reason: 'not-stable' };
+        }
+        var stableCheck = revalidate(action, snapshotId, { requireViewport: true });
+        if (stableCheck.decision === 'stale') {
+          hideCursorNow();
+          return { ok: false, stale: true, reason: stableCheck.reason };
+        }
+        el = stableCheck.el;
         showRing(el);
         var point = elementCenter(el);
         placeCursor(point);

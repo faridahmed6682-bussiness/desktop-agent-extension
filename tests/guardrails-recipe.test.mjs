@@ -112,7 +112,8 @@ test('actionability + rect stability + snapshot diff', () => {
 
 test('snapshot carries container context, suppressed on customer page', () => {
   const snap = { url: 'https://a.com/', title: 't', elements: [
-    { ref: 1, role: 'button', tag: 'button', label: 'Save', contextLabel: 'Profile form' }] };
+    { ref: 1, role: 'button', tag: 'button', label: 'Save', contextLabel: 'Profile form' },
+    { ref: 2, role: 'button', tag: 'button', label: 'Save', contextLabel: 'Billing form' }] };
   assert.match(Logic.formatSnapshot(snap), /in "Profile form"/);
   assert.match(Logic.formatCompactA11ySnapshot(snap), /in "Profile form"/);
 });

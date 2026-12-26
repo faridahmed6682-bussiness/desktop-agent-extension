@@ -1965,6 +1965,10 @@ var Logic = (function () {
       if (sch === 'javascript' || sch === 'data' || sch === 'vbscript' || sch === 'file') {
         return { confirm: false, blocked: 'bad-scheme', reason: 'bad-scheme' };
       }
+      if (normalizeAllowedDomains(opts.allowedDomains).length ||
+          (Array.isArray(opts.allowedDomains) && opts.allowedDomains.length)) {
+        return { confirm: false, blocked: 'domain-not-allowed', reason: 'domain-not-allowed' };
+      }
       return { confirm: true, reason: 'external-scheme' };
     }
     var u;
@@ -2648,16 +2652,22 @@ var Logic = (function () {
     if (outlineStr) lines.push('A11y: ' + outlineStr);
     if (opts.unchanged) lines.push('অপরিবর্তিত পেজ — সংক্ষিপ্ত @e তালিকা:');
     lines.push('Elements:');
+    var labelCounts = {};
+    elements.forEach(function (e) {
+      var k = cleanText(e.label || e.placeholder || '', 80).toLowerCase();
+      if (k) labelCounts[k] = (labelCounts[k] || 0) + 1;
+    });
     elements.forEach(function (el) {
       var elSecretCtx = secretContext || SECRET_CONTEXT_RE.test(
         [el.labelFull || el.label || '', el.ariaLabel || '',
           el.title || '', el.alt || '', el.placeholder || ''].join(' '));
       var displayLabel = String(el.label || '');
       if (!displayLabel) displayLabel = el.placeholder || el.ariaLabel || el.title || el.alt || '';
+      var dupLabel = labelCounts[cleanText(displayLabel, 80).toLowerCase()] > 1;
       var line = '@e' + el.ref + ' ' + compactRole(el.role, el.tag) +
         ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, 56), elSecretCtx)) + '"' +
         stateMarks(el, customerPage || el.shopFilled) +
-        (!customerPage && el.contextLabel
+        (!customerPage && dupLabel && el.contextLabel
           ? ' in "' + escapeQuoted(redactSnapshotText(
               cleanText(el.contextLabel, 40), elSecretCtx)) + '"' : '');
       if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
@@ -2726,10 +2736,16 @@ var Logic = (function () {
       lines.push('পেজ আগের ধাপের মতোই আছে (unchanged) — পুরো লেখা আবার পাঠানো হয়নি, শুধু উপাদানের তালিকা।');
     }
     lines.push('Elements:');
+    var labelCounts2 = {};
+    elements.forEach(function (e) {
+      var k = cleanText(e.label || e.placeholder || '', 80).toLowerCase();
+      if (k) labelCounts2[k] = (labelCounts2[k] || 0) + 1;
+    });
     elements.forEach(function (el) {
       var elSecretCtx = secretContext || SECRET_CONTEXT_RE.test(
         [el.labelFull || el.label || '', el.ariaLabel || '',
           el.title || '', el.alt || '', el.placeholder || ''].join(' '));
+      var dupLabel = labelCounts2[cleanText(el.label || el.placeholder || '', 80).toLowerCase()] > 1;
       /* Display label always carries title/alt/placeholder beside
        * the visible label, as classification does. */
       var displayLabel = String(el.label || '');
@@ -2741,7 +2757,7 @@ var Logic = (function () {
       var line = '[' + el.ref + '] ' + sanitizeRole(el.role, el.tag) +
         ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, MAX_LABEL),
           elSecretCtx)) + '"' + stateMarks(el, customerPage || el.shopFilled) +
-        (!customerPage && el.contextLabel
+        (!customerPage && dupLabel && el.contextLabel
           ? ' in "' + escapeQuoted(redactSnapshotText(
               cleanText(el.contextLabel, 40), elSecretCtx)) + '"' : '');
       if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
@@ -5761,6 +5777,7 @@ var Logic = (function () {
     if (['click', 'type', 'select', 'navigate', 'scroll', 'wait']
         .indexOf(a) === -1) return null;
     var label = cleanText(redactSnapshotText(step.label || '', true), 80);
+    if ((a === 'click' || a === 'type' || a === 'select') && !label) return null;
     if (hasSensitiveText(label) || SECRET_LABEL_RE.test(label)) return null;
     if (/(name|address|phone|mobile|nid|birth|father|mother|নাম|ঠিকানা|মোবাইল|জন্ম|পিতা|মাতা)/i
           .test(label)) return null;
