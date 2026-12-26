@@ -87,10 +87,78 @@
     if (!file) return '';
     return [file.name || '', file.size || 0, file.lastModified || 0].join('|');
   }
+  /* Identity of the exact bytes being sent (cyrb53 over the data URL).
+   * The in-page idempotency marker used to be the constant file name
+   * "photo.jpg", so a second customer's photo injected into a document
+   * that already held the first customer's (same tab / SPA route)
+   * was skipped as "already uploaded" and the first photo went again.
+   * Keying the marker to content identity makes a different photo
+   * re-upload, while retries of the same photo still skip. */
+  function contentIdentity(dataUrl) {
+    var s = String(dataUrl || '');
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 'pc' + (h2 >>> 0).toString(16) + (h1 >>> 0).toString(16) + '-' + s.length;
+  }
+  /* allowed_domains (mirror of logic.js domainAllowed): empty list =
+   * unrestricted; "example.com" exact host only; "*.example.com"
+   * subdomains, not apex; an invalid-only list fails closed. */
+  function normalizeAllowedDomains(list) {
+    var out = [];
+    (Array.isArray(list) ? list : String(list || '').split(/[\s,]+/))
+      .forEach(function (raw) {
+        var d = String(raw || '').trim().toLowerCase()
+          .replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/\.$/, '');
+        if (!d || d === '*') return;
+        if (!/^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(d) &&
+            !/^\d+\.\d+\.\d+\.\d+$/.test(d)) return;
+        if (out.indexOf(d) === -1 && out.length < 50) out.push(d);
+      });
+    return out;
+  }
+  function domainAllowed(url, allowedDomains) {
+    var rawCount = (Array.isArray(allowedDomains) ? allowedDomains
+      : String(allowedDomains || '').split(/[\s,]+/))
+      .filter(function (x) { return String(x || '').trim(); }).length;
+    var list = normalizeAllowedDomains(allowedDomains);
+    if (!rawCount) return true;
+    if (!list.length) return false;
+    var host;
+    try {
+      var du = new URL(String(url || ''));
+      if (du.protocol !== 'https:' && du.protocol !== 'http:') return false;
+      if (du.username || du.password) return false;
+      host = du.hostname.toLowerCase().replace(/\.$/, '');
+    } catch (e) { return false; }
+    if (!host) return false;
+    return list.some(function (d) {
+      if (d.indexOf('*.') === 0) {
+        var base = d.slice(2);
+        return host.length > base.length + 1 &&
+          host.slice(-(base.length + 1)) === '.' + base;
+      }
+      return host === d;
+    });
+  }
+  function filterAllowedSites(sites, allowedDomains) {
+    var allowed = [], blocked = [];
+    (sites || []).forEach(function (s) {
+      (domainAllowed(s.url, allowedDomains) ? allowed : blocked).push(s);
+    });
+    return { allowed: allowed, blocked: blocked };
+  }
   var api = { SITES: SITES, PROMPT: PROMPT, siteById: siteById, planRun: planRun, localPlan: localPlan,
     scoreUploadTarget: scoreUploadTarget, scorePromptBox: scorePromptBox,
     pickUploadTarget: pickUploadTarget, pickPromptBox: pickPromptBox,
-    RETRY_DELAYS_MS: RETRY_DELAYS_MS, shouldRetry: shouldRetry, fileSignature: fileSignature };
+    RETRY_DELAYS_MS: RETRY_DELAYS_MS, shouldRetry: shouldRetry, fileSignature: fileSignature,
+    contentIdentity: contentIdentity, domainAllowed: domainAllowed,
+    normalizeAllowedDomains: normalizeAllowedDomains, filterAllowedSites: filterAllowedSites };
   if (typeof globalThis !== 'undefined') globalThis.BrowserAgentPhotoClear = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
@@ -119,6 +187,9 @@
   }
   /* Local clear: canvas filter + unsharp-mask convolution. */
   $('pc-local').addEventListener('click', function () {
+    if (pcLocked || globalThis.__baShopProfilesLocked) {
+      note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return;
+    }
     var f = $('pc-file').files[0];
     if (!f) { note('আগে ছবি বেছে নিন।'); return; }
     note('Local-এ পরিষ্কার হচ্ছে… ছবি কোথাও যাচ্ছে না।');
@@ -147,13 +218,20 @@
         if (fileSignature($('pc-file').files[0]) !== fileSignature(f)) return; /* stale */
         lastLocal = blob; lastLocalSig = fileSignature(f);
         var before = $('pc-before'), after = $('pc-after');
-        before.src = URL.createObjectURL(f); before.hidden = false;
-        if (blob) { after.src = URL.createObjectURL(blob); after.hidden = false; }
-        note('✓ Local পরিষ্কার শেষ — আগের/পরের দেখুন, পছন্দ হলে নামান। আরও ভালো চাইলে AI site-গুলোতে পাঠান।');
+        before.src = URL.createObjectURL(f); before.hidden = pcLocked;
+        if (pcLocked) before.dataset.baLockHidden = '1';
+        if (blob) {
+          after.src = URL.createObjectURL(blob); after.hidden = pcLocked;
+          if (pcLocked) after.dataset.baLockHidden = '1';
+        }
+        note((pcLocked || globalThis.__baShopProfilesLocked)
+          ? '🔒 Lock হয়ে গেছে — ছবি লুকানো আছে, unlock করলে দেখা/নামানো যাবে।'
+          : '✓ Local পরিষ্কার শেষ — আগের/পরের দেখুন, পছন্দ হলে নামান। আরও ভালো চাইলে AI site-গুলোতে পাঠান।');
       }, 'image/jpeg', 0.92);
     }).catch(function () { note('এই ছবি পড়া যায়নি (HEIC হলে JPG করে আনুন)।'); });
   });
   $('pc-download').addEventListener('click', function () {
+    if (pcLocked) { note('🔒 Lock করা — আগে PIN দিয়ে unlock করুন।'); return; }
     if (lastLocal && lastLocalSig && lastLocalSig === fileSignature($('pc-file').files[0])) {
       download(lastLocal, 'photo-clear.jpg');
     } else {
@@ -164,9 +242,16 @@
   /* Inject file into a page file-input + prompt into chat box.
    * Runs in page; returns what it managed. Never touches
    * password/OTP/CAPTCHA/payment. */
-  function injectInPage(dataUrl, fileName, prompt, expectedHost) {
+  function injectInPage(dataUrl, fileName, prompt, expectedHost, identity) {
     if (expectedHost && location.host !== expectedHost && !location.host.endsWith('.' + expectedHost)) return { file: false, prompt: false, captcha: false, wrongHost: true };
-    var done = { file: false, prompt: false, captcha: false };
+    var done = { file: false, prompt: false, captcha: false, previousPhoto: false };
+    /* Identity marker: the exact photo content, never the file name.
+     * A different identity already in this document means another
+     * customer's photo was here — re-upload this one and flag it so
+     * the operator removes/verifies the old attachment before Send. */
+    var marker = identity || fileName;
+    var existing = document.documentElement.dataset.baPcUploaded || '';
+    if (existing && existing !== marker) done.previousPhoto = true;
     done.captcha = !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha');
     if (done.captcha) return done; /* human first, no upload */
     /* Same scoring as scoreUploadTarget/scorePromptBox above. */
@@ -220,23 +305,48 @@
       return bestScore < 0 ? null : best;
     }
     try {
-      /* Idempotent across retries: a site that clears its file input
-       * after upload must not receive the photo twice. */
-      if (document.documentElement.dataset.baPcUploaded === fileName) {
+      var inputs = Array.prototype.slice.call(document.querySelectorAll('input[type="file"]'));
+      var target = pick(inputs, uploadScore);
+      /* A file ALREADY sitting in the input before we touch it is
+       * not our upload: it may be the previous customer's photo
+       * (manual attach, or an earlier run whose marker was lost).
+       * It must never count as success — the old fallback
+       * (files.length > 0 after a failed placement) reported
+       * exactly that leftover as this customer's photo. */
+      var preExisting = target && target.files && target.files[0];
+      if (preExisting && preExisting.name !== fileName) {
+        done.previousPhoto = true;
+      }
+      /* Idempotent across retries of the SAME photo (same identity):
+       * a site that clears its file input after upload must not
+       * receive it twice. A different identity (second customer in
+       * the same tab/document) always re-uploads. But if the input
+       * now holds a DIFFERENT file, the marker is stale — re-upload. */
+      if (existing === marker && !preExisting) {
         done.file = true;
-      } else if (dataUrl) {
-        var inputs = Array.prototype.slice.call(document.querySelectorAll('input[type="file"]'));
-        var target = pick(inputs, uploadScore);
-        if (target) {
-          var bin = atob(dataUrl.split(',')[1] || ''), arr = new Uint8Array(bin.length);
-          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-          var file = new File([arr], fileName, { type: 'image/jpeg' });
-          var dt = new DataTransfer(); dt.items.add(file);
-          target.files = dt.files;
+      } else if (existing === marker && preExisting &&
+          preExisting.name === fileName) {
+        done.file = true;
+      } else if (dataUrl && target) {
+        var bin = atob(dataUrl.split(',')[1] || ''), arr = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        var file = new File([arr], fileName, { type: 'image/jpeg' });
+        var dt = new DataTransfer(); dt.items.add(file);
+        target.files = dt.files;
+        /* Verify identity in the input before dispatching: the file
+         * now sitting there must be this customer's (name carries
+         * the identity, size must match the bytes we built). Mark
+         * before dispatch so a handler that clears the input
+         * synchronously cannot cause a duplicate on retry. Only
+         * this exact match counts — no length fallback. */
+        var placed = target.files && target.files[0];
+        if (placed && placed.name === fileName && placed.size === arr.length) {
+          document.documentElement.dataset.baPcUploaded = marker;
+          done.file = true;
+        }
+        if (done.file) {
           target.dispatchEvent(new Event('change', { bubbles: true }));
           target.dispatchEvent(new Event('input', { bubbles: true }));
-          done.file = target.files.length > 0;
-          if (done.file) document.documentElement.dataset.baPcUploaded = fileName;
         }
       }
     } catch (e) {}
@@ -265,67 +375,192 @@
     });
   }
   var pcRunning = false;
+  /* PIN lock (shop.js) hides customer photos here too: previews are
+   * hidden while locked and restored on unlock only if they were
+   * showing; a local run finishing while locked stays hidden. */
+  var pcLocked = !!globalThis.__baShopProfilesLocked;
+  function applyPcLock() {
+    ['pc-before', 'pc-after'].forEach(function (id) {
+      var img = $(id); if (!img) return;
+      if (pcLocked) {
+        if (!img.hidden && img.getAttribute('src')) img.dataset.baLockHidden = '1';
+        img.hidden = true;
+      } else if (img.dataset.baLockHidden) {
+        delete img.dataset.baLockHidden;
+        if (img.getAttribute('src')) img.hidden = false;
+      }
+    });
+    ['pc-run', 'pc-download', 'pc-local', 'pc-file', 'pc-consent',
+     'pc-slider'].forEach(function (id) {
+      var el = $(id); if (el) el.disabled = pcLocked;
+    });
+    document.querySelectorAll('.pc-site').forEach(function (el) {
+      el.disabled = pcLocked;
+    });
+  }
+  applyPcLock(); /* initial state: locked panel starts locked here too */
+  document.addEventListener('ba-shop-lock-change', function (e) {
+    pcLocked = !!(e && e.detail && e.detail.locked);
+    applyPcLock();
+  });
+  /* Fail closed: a storage error / corrupt value rejects instead
+   * of resolving [] — [] means "unrestricted", so a hiccup used
+   * to silently drop the operator's allowed_domains list and
+   * send the customer photo anywhere. */
+  function allowedDomains() {
+    return new Promise(function (res, rej) {
+      if (!ext || !ext.storage || !ext.storage.local) {
+        return rej(new Error('allowed-domains-unreadable'));
+      }
+      var settled = false;
+      function done(v) {
+        if (settled) return; settled = true;
+        var val = v && v.allowedDomains;
+        if (val !== undefined && !Array.isArray(val) &&
+            typeof val !== 'string') {
+          return rej(new Error('allowed-domains-corrupt'));
+        }
+        res(val);
+      }
+      function fail() {
+        if (settled) return; settled = true;
+        rej(new Error('allowed-domains-unreadable'));
+      }
+      try {
+        var p = ext.storage.local.get(['allowedDomains'], function (v) {
+          if (ext.runtime && ext.runtime.lastError) return fail();
+          done(v || {});
+        });
+        if (p && p.then) p.then(function (v) { done(v || {}); }, fail);
+      } catch (e) { fail(); }
+    });
+  }
   $('pc-file').addEventListener('change', function () {
     $('pc-consent').checked = false;
     lastLocal = null; lastLocalSig = ''; /* stale download guard */
     ['pc-before', 'pc-after'].forEach(function (id) {
-      var img = $(id); if (img) { img.hidden = true; img.removeAttribute('src'); }
+      var img = $(id);
+      if (img) {
+        img.hidden = true; img.removeAttribute('src');
+        if (img.dataset) delete img.dataset.baLockHidden;
+      }
     });
   });
   list.addEventListener('change', function () { $('pc-consent').checked = false; });
   $('pc-run').addEventListener('click', function () {
+    if (pcLocked || globalThis.__baShopProfilesLocked) {
+      note('🔒 কাস্টমার তথ্য lock করা — আগে PIN দিয়ে unlock করুন, ছবি পাঠানো হয়নি।'); return;
+    }
     if (pcRunning) { note('আগের পাঠানো চলছে — শেষ হোক।'); return; }
     var f = $('pc-file').files[0];
+    var runSig = fileSignature(f);
     var plan = planRun(chosenIds(), $('pc-consent').checked, !!f);
     if (!plan.ok) { note(plan.error); return; }
     if (f.size > 8 * 1024 * 1024) { note('ছবি ৮MB-এর বেশি — আগে ছোট করে নিন।'); return; }
     if (!ext || !ext.tabs) { note('এই ব্রাউজারে tab খোলা যাচ্ছে না।'); return; }
-    if (!window.confirm('কাস্টমারের ছবি এই site-গুলোতে যাবে:\n' + plan.sites.map(function (s) { return '• ' + s.name; }).join('\n') + '\n\nপ্রতিটা আলাদা tab-এ একসঙ্গে চলবে। Login/CAPTCHA এলে নিজে করবেন।\nঠিক থাকলে OK চাপুন।')) {
-      note('বাতিল করা হয়েছে।'); return;
-    }
-    pcRunning = true; $('pc-consent').checked = false;
-    note(plan.sites.length + 'টি tab খুলছে… (EXIF/GPS মুছে পাঠানো হচ্ছে)');
-    createImageBitmap(f).then(function (bmp) {
-      var plan2 = localPlan(bmp.width, bmp.height);
-      var c = document.createElement('canvas'); c.width = plan2.outW; c.height = plan2.outH;
-      c.getContext('2d').drawImage(bmp, 0, 0, plan2.outW, plan2.outH);
-      if (bmp.close) bmp.close();
-      return c.toDataURL('image/jpeg', 0.92);
-    }).then(function (dataUrl) {
-      var results = [];
-      var chain = Promise.all(plan.sites.map(function (s) {
-          return Promise.resolve(ext.tabs.create({ url: s.url, active: false })).then(function (tab) {
-            results.push(s.name + ': tab খুলেছে');
-            if (!ext.scripting) { results.push(s.name + ': নিজে upload করে Send চাপুন'); return; }
-            /* Retry with growing waits until upload+prompt land;
-             * injectInPage is idempotent, captcha/wrong-host stops. */
-            var attempt = 0;
-            function tryInject() {
-              var wait = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
-              return new Promise(function (res) { setTimeout(res, wait); }).then(function () {
-                return Promise.resolve(ext.scripting.executeScript({
-                  target: { tabId: tab.id }, func: injectInPage, args: [dataUrl, 'photo.jpg', plan.prompt, new URL(s.url).host]
-                }));
-              }).then(function (r) {
-                var d = r && r[0] && r[0].result;
-                attempt++;
-                if (shouldRetry(d, attempt)) return tryInject();
-                if (d) results.push(s.name + ': ' + (d.file ? 'ছবি বসেছে' : 'ছবি নিজে upload করুন') +
-                  (d.prompt ? ', prompt বসেছে — Send চাপুন' : '') + (d.captcha ? ' ⚠ CAPTCHA নিজে করুন' : ''));
-                else results.push(s.name + ': নিজে upload করে Send চাপুন');
-              }).catch(function () {
-                attempt++;
-                if (shouldRetry(null, attempt)) return tryInject();
-                results.push(s.name + ': নিজে upload করে Send চাপুন');
-              });
+    /* allowed_domains applies here too: a site outside the operator's
+     * list never opens and never receives the customer photo. */
+    allowedDomains().then(function (allowed) {
+      if (pcLocked || globalThis.__baShopProfilesLocked) {
+        note('🔒 Lock হয়ে গেছে — ছবি পাঠানো হয়নি, unlock করে আবার চাপুন।');
+        return;
+      }
+      var split = filterAllowedSites(plan.sites, allowed);
+      if (split.blocked.length) {
+        note('⛔ allowed_domains-এর বাইরে বলে পাঠানো হয়নি: ' +
+          split.blocked.map(function (s) { return s.name; }).join(', ') +
+          (split.allowed.length ? ' — বাকিগুলোতে পাঠানো হচ্ছে।'
+            : ' — allowed_domains-এ site যোগ করুন বা তালিকা খালি করুন।'));
+      }
+      if (!split.allowed.length) return;
+      plan.sites = split.allowed;
+      if (!window.confirm('কাস্টমারের ছবি এই site-গুলোতে যাবে:\n' + plan.sites.map(function (s) { return '• ' + s.name; }).join('\n') + '\n\nপ্রতিটা আলাদা tab-এ একসঙ্গে চলবে। Login/CAPTCHA এলে নিজে করবেন।\nঠিক থাকলে OK চাপুন।')) {
+        note('বাতিল করা হয়েছে।'); return;
+      }
+      if (pcLocked || globalThis.__baShopProfilesLocked) {
+        note('🔒 Lock হয়ে গেছে — ছবি পাঠানো হয়নি, unlock করে আবার চাপুন।');
+        return;
+      }
+      pcRunning = true; $('pc-consent').checked = false;
+      note(plan.sites.length + 'টি tab খুলছে… (EXIF/GPS মুছে পাঠানো হচ্ছে)');
+      createImageBitmap(f).then(function (bmp) {
+        var plan2 = localPlan(bmp.width, bmp.height);
+        var c = document.createElement('canvas'); c.width = plan2.outW; c.height = plan2.outH;
+        c.getContext('2d').drawImage(bmp, 0, 0, plan2.outW, plan2.outH);
+        if (bmp.close) bmp.close();
+        return c.toDataURL('image/jpeg', 0.92);
+      }).then(function (dataUrl) {
+        if (pcLocked || globalThis.__baShopProfilesLocked) {
+          pcRunning = false;
+          note('🔒 Lock হয়ে গেছে — কোনো tab খোলা হয়নি, ছবি পাঠানো হয়নি। unlock করে আবার চাপুন।');
+          return;
+        }
+        /* Identity of the exact bytes sent; the file name carries a
+         * short form so the operator can verify the attachment in
+         * the tab is this customer's, not the previous one's. */
+        var identity = contentIdentity(dataUrl);
+        var sentName = 'photo-' + identity.slice(2, 10) + '.jpg';
+        var results = [];
+        var chain = Promise.all(plan.sites.map(function (s) {
+            if (pcLocked || globalThis.__baShopProfilesLocked) {
+              results.push(s.name + ': lock থাকায় tab খোলা হয়নি');
+              return Promise.resolve();
             }
-            return tryInject();
-          }).catch(function () { results.push(s.name + ': tab খোলেনি'); });
-      }));
-      return chain.then(function () { pcRunning = false;
-        note('✓ ' + results.join(' · ') + ' — যেটা আগে শেষ হবে সেটার ছবি download করে নিন, আগের ছবির সঙ্গে মিলিয়ে দেখুন (নাম/নম্বর বদলে গেলে নেবেন না)।');
-        $('pc-consent').checked = false;
-      });
-    }).catch(function () { pcRunning = false; note('ছবি পড়া যায়নি।'); });
+            return Promise.resolve(ext.tabs.create({ url: s.url, active: false })).then(function (tab) {
+              results.push(s.name + ': tab খুলেছে');
+              if (!ext.scripting) { results.push(s.name + ': নিজে upload করে Send চাপুন'); return; }
+              /* Retry with growing waits until upload+prompt land;
+               * injectInPage is identity-idempotent, captcha/wrong-host stops. */
+              var attempt = 0;
+              function tryInject() {
+                var wait = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+                return new Promise(function (res) { setTimeout(res, wait); }).then(function () {
+                  if (pcLocked || globalThis.__baShopProfilesLocked) {
+                    /* Locked mid-run: never inject into the tab now. */
+                    return [{ result: { file: false, prompt: false,
+                      captcha: false, previousPhoto: false, locked: true } }];
+                  }
+                  return Promise.resolve(ext.scripting.executeScript({
+                    target: { tabId: tab.id }, func: injectInPage,
+                    args: [dataUrl, sentName, plan.prompt, new URL(s.url).host, identity]
+                  }));
+                }).then(function (r) {
+                  var d = r && r[0] && r[0].result;
+                  attempt++;
+                  if (d && d.locked) {
+                    results.push(s.name + ': lock হয়ে যাওয়ায় ছবি বসানো হয়নি');
+                    return;
+                  }
+                  if (shouldRetry(d, attempt)) return tryInject();
+                  if (d) results.push(s.name + ': ' + (d.file ? 'ছবি বসেছে (' + sentName + ')' : 'ছবি নিজে upload করুন') +
+                    (d.prompt ? ', prompt বসেছে — Send চাপুন' : '') + (d.captcha ? ' ⚠ CAPTCHA নিজে করুন' : '') +
+                    (d.previousPhoto ? ' ⚠ এই tab-এ আগের কাস্টমারের ছবি ছিল — নতুন ছবি আবার বসানো হয়েছে, Send-এর আগে পুরনো attachment সরিয়ে এই ছবিটাই আছে কিনা মিলিয়ে নিন' : ''));
+                  else results.push(s.name + ': নিজে upload করে Send চাপুন');
+                }).catch(function () {
+                  attempt++;
+                  if (shouldRetry(null, attempt)) return tryInject();
+                  results.push(s.name + ': নিজে upload করে Send চাপুন');
+                });
+              }
+              return tryInject();
+            }).catch(function () { results.push(s.name + ': tab খোলেনি'); });
+        }));
+        return chain.then(function () { pcRunning = false;
+          if (pcLocked || globalThis.__baShopProfilesLocked) {
+            note('🔒 Lock হয়ে গেছে — ' + results.join(' · ') +
+              '। unlock করে আবার অনুমতি নিয়ে পাঠান।');
+            $('pc-consent').checked = false;
+            return;
+          }
+          var stale = fileSignature($('pc-file').files[0]) !== runSig;
+          note((stale ? '⚠ পাঠানোর মাঝে ছবি বদলে গেছে — খোলা tab-গুলোতে আগের কাস্টমারের ছবি (' + sentName + ') গেছে, নতুন ছবির জন্য আবার অনুমতি নিয়ে পাঠান। ' : '✓ ') +
+            results.join(' · ') + ' — যেটা আগে শেষ হবে সেটার ছবি download করে নিন, আগের ছবির সঙ্গে মিলিয়ে দেখুন (নাম/নম্বর বদলে গেলে নেবেন না)।');
+          $('pc-consent').checked = false;
+        });
+      }).catch(function () { pcRunning = false; note('ছবি পড়া যায়নি।'); });
+    }).catch(function () {
+      pcRunning = false;
+      note('⛔ allowed_domains তালিকা পড়া যায়নি — নিরাপত্তার জন্য ছবি পাঠানো হয়নি। আবার চেষ্টা করুন।');
+    });
   });
 })();
