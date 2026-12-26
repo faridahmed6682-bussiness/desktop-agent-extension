@@ -113,7 +113,8 @@ test('long-run: panel/content/background/manifest/worker wiring', () => {
   assert.match(bg, /msg\.type === 'capture-visible-tab'/);
 
   const dcp = firefoxManifest('1.0.0').browser_specific_settings.gecko.data_collection_permissions;
-  assert.deepEqual(dcp.optional, ['personalCommunications', 'personallyIdentifyingInfo']);
+  assert.deepEqual(dcp.optional, ['personalCommunications']);
+  assert.ok(dcp.required.includes('personallyIdentifyingInfo'), 'shop/scan/photo PII required');
 
   assert.ok(existsSync(new URL('../scripts/long-run-worker.mjs', import.meta.url)));
   assert.ok(existsSync(new URL('../docs/long-run-worker.md', import.meta.url)));

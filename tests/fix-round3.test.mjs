@@ -171,7 +171,7 @@ test('CI: ANDROID_ZIP/CRX in release, secret gate before tests, patterns', () =>
     assert.ok(ci.includes(pat), pat);
   }
   assert.match(ci, /pack-crx\.mjs/);
-  assert.match(ci, /browser-agent-extension-android-lemur-v1\.0\.\$\{\{ github\.run_number \}\}\.crx/);
+  assert.match(ci, /desktop-agent-extension-android-lemur-v1\.0\.\$\{\{ github\.run_number \}\}\.crx/);
 });
 
 /* 11. Lemur panel-as-tab */

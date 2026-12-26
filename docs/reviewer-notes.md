@@ -114,18 +114,22 @@ agents request broad host access. Mitigations:
 
 Declared in the manifest (`build.mjs`): `websiteContent`,
 `browsingActivity`, `websiteActivity`, `searchTerms`,
-`authenticationInfo` (required), plus `personalCommunications`
-and `personallyIdentifyingInfo` (**optional**, voice only) —
-transmitted only to the user's chosen provider, only while a
-user-started task runs, as described in the privacy policy:
-https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+`authenticationInfo` and `personallyIdentifyingInfo` (required —
+the last for the desktop computer-shop flows: customer profile
+form-fill to the operator-chosen application site, phone-scan
+documents via the scan server, and consented external photo
+sites; customer data is blocked from model snapshots/screenshots),
+plus `personalCommunications` (**optional**, voice only) —
+otherwise transmitted only to the user's chosen provider, only
+while a user-started task runs, as described in the privacy policy:
+https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 Voice is opt-in (tap + browser mic permission) and the extension
-works fully by typing, so the voice categories are optional
+works fully by typing, so the voice category is optional
 rather than required. A runtime gate enforces them: before the
 panel mic or Gemini Live starts, the panel checks
 `permissions.getAll()` and calls
-`permissions.request({ data_collection: ["personalCommunications", "personallyIdentifyingInfo"] })`
+`permissions.request({ data_collection: ["personalCommunications"] })`
 if needed, re-reading the grant afterwards; the mini-overlay mic
 checks consent via the background before starting recognition.
 Missing/unverifiable consent fails closed — voice does not start

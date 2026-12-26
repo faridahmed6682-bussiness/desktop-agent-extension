@@ -1043,6 +1043,179 @@ var Logic = (function () {
     return false;
   }
 
+  /* ---------- shop customer-data page block ----------
+   * A page carrying a shop customer's personal data (filled by the
+   * shop tool, restored prefilled after reload, or typed by the
+   * operator) must never leak that data to a model: no field or
+   * select values, no selected-option markers, no page excerpt /
+   * outline summary, and no vision screenshot. Detection is by
+   * descriptor only (labels + presence of a value), never by
+   * storing the values themselves. */
+  var CUSTOMER_FIELD_CATEGORIES = [
+    ['nid', /\b(nid|national id|national identity|passport|voter (id|no|number)|driving licen[cs]e)\b|জাতীয় পরিচয়|এনআইডি|পাসপোর্ট|ভোটার (নম্বর|আইডি)/i],
+    ['birthReg', /birth registration|জন্ম নিবন্ধন/i],
+    ['father', /\bfather\b|পিতা/i],
+    ['mother', /\bmother\b|মাতা/i],
+    ['family', /\b(spouse|husband|wife|guardian)\b|স্বামী|স্ত্রী|অভিভাবক/i],
+    ['dob', /date of birth|\bdob\b|birth date|জন্ম তারিখ|জন্মতারিখ/i],
+    ['phone', /\b(mobile|phone|contact number)\b|মোবাইল|ফোন/i],
+    ['email', /e-?mail|ইমেইল/i],
+    /* গ্রাম/ওয়ার্ড only as standalone words: প্রোগ্রাম/পাসওয়ার্ড
+     * contain them as substrings and must not match. */
+    ['address', /\b(present address|permanent address|address|village|post office|postal code|ward)\b|ঠিকানা|ডাকঘর|(^|[\s:：])গ্রাম(?=$|[\s:：])|(^|[\s:：])ওয়ার্ড(?=$|[\s:：])/i],
+    ['district', /\b(district|division|upazila|thana)\b|জেলা|বিভাগ|উপজেলা|থানা/i],
+    /* Choice groups (radio/checkbox/select) live here: the group
+     * word may sit in name/id or the fieldset legend (contextText),
+     * while the individual label is just "Male"/"Married"/"Islam". */
+    ['gender', /\b(gender|sex|marital|blood group|religion|disability|disabled|freedom fighter|ethnic|tribal|orphan|male|female|muslim|islam|hindu|christian|buddhist)\b|লিঙ্গ|ধর্ম|রক্তের গ্রুপ|পুরুষ|মহিলা|নারী|প্রতিবন্ধী|মুক্তিযোদ্ধা|উপজাতি|এতিম|বিধবা/i],
+    ['occupation', /\b(occupation|profession)\b|পেশা/i],
+    ['name', /\b(applicant name|full name|name in bengali|bangla name|candidate name)\b|আবেদনকারীর নাম|বাংলা নাম/i]
+  ];
+  function isChoiceElement(el) {
+    var type = String((el && el.type) || '').toLowerCase();
+    return type === 'checkbox' || type === 'radio' ||
+      el.role === 'checkbox' || el.role === 'radio' || el.role === 'switch';
+  }
+  function customerFieldCategory(el) {
+    if (!el) return null;
+    var tag = String(el.tag || '').toLowerCase();
+    if (tag !== 'input' && tag !== 'textarea' && tag !== 'select' &&
+        el.role !== 'textbox' && el.role !== 'combobox' &&
+        el.role !== 'listbox' && !isChoiceElement(el)) return null;
+    var type = String(el.type || '').toLowerCase();
+    if (type === 'search' || type === 'hidden' || type === 'file' ||
+        type === 'submit' || type === 'button' || type === 'reset' ||
+        type === 'image') return null;
+    var ac = String(el.autocomplete || '').toLowerCase();
+    if (ac === 'name' || ac === 'given-name' || ac === 'family-name' ||
+        ac === 'additional-name') return 'name';
+    if (ac === 'email' || type === 'email') return 'email';
+    if (ac.indexOf('tel') === 0 || type === 'tel') return 'phone';
+    if (ac.indexOf('bday') === 0) return 'dob';
+    if (ac === 'sex') return 'gender';
+    if (ac.indexOf('street-address') !== -1 ||
+        ac.indexOf('address-line') === 0 || ac === 'postal-code') return 'address';
+    if (ac === 'address-level1' || ac === 'address-level2') return 'district';
+    /* contextText carries the fieldset legend / describedby: for a
+     * radio group that is where "Gender"/"Marital status" lives,
+     * the option label alone ("Male") may carry no category word. */
+    var text = [el.labelFull || el.label || '', el.ariaLabel || '',
+      el.contextText || '', el.placeholder || '', el.title || '',
+      identWords([el.name, el.id].join(' '))].join(' ');
+    if (/\b(search|username|user name|coupon|promo)\b/i.test(text)) return null;
+    if (/\bmother tongue\b/i.test(text)) return null;
+    /* A checked preference/consent box ("Email notifications",
+     * "Remember me") is not customer data even though a category
+     * word appears in its label. */
+    if (isChoiceElement(el) &&
+        /\b(notifications?|newsletter|subscribe|subscription|agree|terms|consent|remember me|marketing|offers?|promotions?)\b/i.test(text)) {
+      return null;
+    }
+    for (var i = 0; i < CUSTOMER_FIELD_CATEGORIES.length; i++) {
+      if (CUSTOMER_FIELD_CATEGORIES[i][1].test(text)) {
+        return CUSTOMER_FIELD_CATEGORIES[i][0];
+      }
+    }
+    /* Blood-group option labels are bare "A+"/"O-" with no group
+     * word anywhere; only a choice/select label that IS the group
+     * counts, never free text. */
+    if ((isChoiceElement(el) || tag === 'select') &&
+        /^\s*(a|b|ab|o)\s*[+-]\s*$/i.test(String(el.label || ''))) {
+      return 'gender';
+    }
+    /* A bare "Name" field is personal on its own (single-field
+     * rule below); qualified non-person names are not. */
+    if ((/^\s*name\s*[:*]?\s*$/i.test(String(el.label || '')) ||
+        /\bname\b/.test(identWords([el.name, el.id].join(' ')))) &&
+        !/\b(file|user|display|bank|branch|school|college|institute|company|product|shop|store|page|group|channel|brand|model|item|title)\b/i.test(text)) {
+      return 'name';
+    }
+    return null;
+  }
+  var CUSTOMER_PLACEHOLDER_RE = /^\s*(select|choose|please select|বেছে নিন|--)/i;
+  function elementHasCustomerValue(el) {
+    if (!el) return false;
+    if (el.shopFilled) return true;
+    /* Radio/checkbox: the value attribute ("male"/"on") exists
+     * even when unchecked — only the checked state is data.
+     * hasValue is content.js's boolean-only presence flag for
+     * descriptors whose raw value was nulled (safety scan). */
+    if (isChoiceElement(el)) {
+      if (el.checked === true || el.selected === true) return true;
+      if (el.checked === false) return false;
+      return el.hasValue === true;
+    }
+    /* Selects: the chosen option decides when options are known
+     * (a placeholder option often still carries value "0"/"--");
+     * a chosen non-placeholder option is a value even when the
+     * raw value was already nulled (shop-filled selects). */
+    if (Array.isArray(el.options) && el.options.length) {
+      return el.options.some(function (o) {
+        return o && o.selected && String(o.label == null ? '' : o.label).trim() !== '' &&
+          !CUSTOMER_PLACEHOLDER_RE.test(String(o.label));
+      });
+    }
+    if (el.value != null && String(el.value).trim() !== '' &&
+        !CUSTOMER_PLACEHOLDER_RE.test(String(el.value)) &&
+        !(String(el.tag || '').toLowerCase() === 'select' &&
+          /^\s*(-1|0)\s*$/.test(String(el.value)))) {
+      return true;
+    }
+    return el.hasValue === true;
+  }
+  /* True when the page holds customer personal data: any
+   * shop-filled field, or ANY single personal-field category
+   * carrying a value / checked choice (the reload case, where
+   * data-ba-shop-filled is gone but the browser/site restored
+   * the values — even if only the mobile number came back).
+   * Empty forms and search/coupon/preference fields do not block. */
+  function detectCustomerDataPage(elements) {
+    var list = Array.isArray(elements) ? elements : [];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (!el) continue;
+      if (el.shopFilled) return true;
+      if (customerFieldCategory(el) && elementHasCustomerValue(el)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function snapshotHasCustomerData(snapshot) {
+    if (!snapshot) return false;
+    if (snapshot.customerDataPage || snapshot.shopCustomerPage) return true;
+    return detectCustomerDataPage((snapshot.elements || [])
+      .concat(snapshot.safetyElements || []));
+  }
+  /* Reload-proof taint: content.js remembers (hashed origin+path
+   * only, no customer values, no query) that a page was shop-filled,
+   * so a reload that clears the DOM marker is still blocked. */
+  var SHOP_TAINT_TTL_MS = 24 * 60 * 60 * 1000;
+  function shopTaintKey(url) {
+    try {
+      var u = new URL(String(url || ''));
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      return hashString(u.origin + u.pathname);
+    } catch (e) { return ''; }
+  }
+  function pruneShopTaint(map, now) {
+    var out = {};
+    if (!map || typeof map !== 'object') return out;
+    var t = typeof now === 'number' ? now : Date.now();
+    Object.keys(map).slice(0, 200).forEach(function (k) {
+      var at = Number(map[k]);
+      if (/^[0-9a-f]{8}$/.test(k) && isFinite(at) &&
+          t - at <= SHOP_TAINT_TTL_MS && at <= t + 60000) out[k] = at;
+    });
+    return out;
+  }
+  function isShopTainted(map, url, now) {
+    var key = shopTaintKey(url);
+    if (!key) return false;
+    return Object.prototype.hasOwnProperty.call(
+      pruneShopTaint(map, now), key);
+  }
+
   /* Known media/map embeds exempt from the cross-origin pause:
    * EXACT host allowlist parsed from the src URL, never a title
    * or path substring — an evil frame titled "YouTube", hosted
@@ -2156,13 +2329,15 @@ var Logic = (function () {
       opts.destinationOrigin || ''].join('|');
   }
   /* Voice data-collection consent state (Firefox AMO optional
-   * categories). Fail closed: on Firefox, anything other than a
-   * positively-read data_collection list containing both
-   * categories is not consent. Non-Firefox browsers have no
-   * data_collection field at all (Chrome/Lemur): not applicable,
+   * categories). personallyIdentifyingInfo is REQUIRED in the
+   * desktop manifest (shop customer / scan / photo flows), so the
+   * only optional voice category left to consent to at runtime is
+   * personalCommunications. Fail closed: on Firefox, anything
+   * other than a positively-read data_collection list containing
+   * it is not consent. Non-Firefox browsers have no
+   * data_collection field at all (Chrome/Edge): not applicable,
    * the browser mic permission is the gate there. */
-  var VOICE_DATA_CATEGORIES = ['personalCommunications',
-    'personallyIdentifyingInfo'];
+  var VOICE_DATA_CATEGORIES = ['personalCommunications'];
   function voiceDataConsentState(perms, isFirefox) {
     var dc = perms && Array.isArray(perms.data_collection)
       ? perms.data_collection : null;
@@ -2202,6 +2377,28 @@ var Logic = (function () {
       title: cleanText(tab.title || '', 120),
       favicon: favicon
     };
+  }
+
+  /* Live-preview screenshot gate. The preview image is local-only,
+   * but a screenshot of a shop customer page (known from the last
+   * snapshot, or shop-tainted by URL after a reload / before any
+   * snapshot ran) must never be captured or kept on screen, and
+   * never while a secret-step pause card is open or the work tab
+   * is not the active tab. Checked before capture AND again when
+   * the capture returns (the tab may have navigated meanwhile). */
+  function previewScreenshotAllowed(opts) {
+    opts = opts || {};
+    if (opts.tabActive !== true) return { allowed: false, reason: 'tab-not-active' };
+    if (opts.pauseCardOpen) return { allowed: false, reason: 'pause-card' };
+    if (opts.customerDataTabId != null && opts.tabId != null &&
+        opts.customerDataTabId === opts.tabId) {
+      return { allowed: false, reason: 'customer-data' };
+    }
+    if (opts.taintMap && opts.url &&
+        isShopTainted(opts.taintMap, opts.url, opts.now)) {
+      return { allowed: false, reason: 'shop-tainted' };
+    }
+    return { allowed: true, reason: 'ok' };
   }
 
   var TASK_HISTORY_MAX = 20;
@@ -2365,14 +2562,17 @@ var Logic = (function () {
     return escapeBrackets(text).replace(/\(hidden\)/g, '[hidden]');
   }
 
-  function stateMarks(el) {
+  function stateMarks(el, hideChoice) {
     var marks = [];
     if (el.disabled) marks.push('disabled');
-    if (el.checked) marks.push('checked');
-    if (el.selected) marks.push('selected');
+    /* On a customer page (or a shop-filled choice) the checked/
+     * selected/pressed mark IS the customer's answer ("Male
+     * (checked)", "Islam (checked)") — never emit it. */
+    if (el.checked && !hideChoice) marks.push('checked');
+    if (el.selected && !hideChoice) marks.push('selected');
     if (el.expanded === true) marks.push('expanded');
     if (el.expanded === false) marks.push('collapsed');
-    if (el.pressed) marks.push('pressed');
+    if (el.pressed && !hideChoice) marks.push('pressed');
     if (el.focused) marks.push('focused');
     if (el.fold === 'below') marks.push('below-fold');
     if (el.fold === 'above') marks.push('above-fold');
@@ -2424,14 +2624,16 @@ var Logic = (function () {
     opts = opts || {};
     snapshot = snapshot || {};
     var elements = (snapshot.elements || []).slice(0, MAX_REFS);
-    var secretContext = elements.some(function (e) { return e.secret || isSecretElement(e); }) ||
+    var customerPage = snapshotHasCustomerData(snapshot);
+    var secretContext = customerPage || elements.some(function (e) { return e.secret || isSecretElement(e); }) ||
       ((snapshot.safetyElements || []).some(function (e) { return isSecretElement(e); }));
     var authPage = isAuthishPath(snapshot.url || '');
     var lines = [];
     lines.push('URL: ' + escapeUrlBrackets(redactUrl(snapshot.url || '')));
     lines.push('Title: ' + escapeBrackets(redactSnapshotText(cleanText(snapshot.title || '', 100), secretContext)));
+    if (customerPage) lines.push('শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ — ঘরের মান, radio/checkbox/select-এর বাছাই, পেজের লেখা ও স্ক্রিনশট মডেলে পাঠানো হয়নি।');
     if (snapshot.dialog) lines.push('ডায়ালগ খোলা — ডায়ালগ উপাদান:');
-    var outlineStr = !opts.unchanged ? formatA11yOutline(snapshot.outline, secretContext) : '';
+    var outlineStr = (!opts.unchanged && !customerPage) ? formatA11yOutline(snapshot.outline, secretContext) : '';
     if (outlineStr) lines.push('A11y: ' + outlineStr);
     if (opts.unchanged) lines.push('অপরিবর্তিত পেজ — সংক্ষিপ্ত @e তালিকা:');
     lines.push('Elements:');
@@ -2442,8 +2644,12 @@ var Logic = (function () {
       var displayLabel = String(el.label || '');
       if (!displayLabel) displayLabel = el.placeholder || el.ariaLabel || el.title || el.alt || '';
       var line = '@e' + el.ref + ' ' + compactRole(el.role, el.tag) +
-        ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, 56), elSecretCtx)) + '"' + stateMarks(el);
+        ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, 56), elSecretCtx)) + '"' +
+        stateMarks(el, customerPage || el.shopFilled);
       if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
+          el.shopFilled || (customerPage &&
+            (isInputLike(el) || isChoiceElement(el) || el.role === 'listbox' ||
+              String(el.tag || '').toLowerCase() === 'select')) ||
           (authPage && isInputLike(el))) {
         line += ' val=(hidden)';
       } else if (el.value != null && el.value !== '') {
@@ -2458,7 +2664,7 @@ var Logic = (function () {
       if (!opts.unchanged && el.options && el.options.length) {
         line += ' opts=[' + el.options.slice(0, 10).map(function (o) {
           return '"' + escapeQuoted(redactSnapshotText(cleanText(o.label != null ? o.label : o, 24),
-            secretContext)) + '"' + (o.selected ? '*' : '');
+            secretContext)) + '"' + (o.selected && !customerPage && !el.shopFilled ? '*' : '');
         }).join(',') + ']';
       }
       if (!opts.unchanged && (el.href || el.ancestorHref)) {
@@ -2476,7 +2682,7 @@ var Logic = (function () {
     var omitted = snapshot.omitted || 0;
     if ((snapshot.elements || []).length > MAX_REFS) omitted += (snapshot.elements.length - MAX_REFS);
     if (omitted > 0) lines.push('(+' + omitted + 'টি উপাদান বাদ)');
-    if (!opts.unchanged && snapshot.excerpt) {
+    if (!opts.unchanged && snapshot.excerpt && !customerPage) {
       lines.push('Text: ' + escapeBrackets(redactSnapshotText(
         cleanText(snapshot.excerpt, 600), secretContext)));
     }
@@ -2488,7 +2694,8 @@ var Logic = (function () {
     if (opts.compact) return formatCompactA11ySnapshot(snapshot, opts);
     snapshot = snapshot || {};
     var elements = (snapshot.elements || []).slice(0, MAX_REFS);
-    var secretContext = elements.some(function (e) { return e.secret || isSecretElement(e); }) ||
+    var customerPage = snapshotHasCustomerData(snapshot);
+    var secretContext = customerPage || elements.some(function (e) { return e.secret || isSecretElement(e); }) ||
       ((snapshot.safetyElements || []).some(function (e) { return isSecretElement(e); }));
     /* Login/auth page (even form-less): a flipped show-password
      * sole field must not emit its value. Same auth-ish path
@@ -2499,6 +2706,7 @@ var Logic = (function () {
     var lines = [];
     lines.push('URL: ' + escapeUrlBrackets(redactUrl(snapshot.url || '')));
     lines.push('Title: ' + escapeBrackets(redactSnapshotText(cleanText(snapshot.title || '', 120), secretContext)));
+    if (customerPage) lines.push('শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ — ঘরের মান, radio/checkbox/select-এর বাছাই, পেজের লেখা (excerpt) ও স্ক্রিনশট মডেলে পাঠানো হয়নি।');
     if (snapshot.dialog) lines.push('একটি ডায়ালগ খোলা আছে — শুধু ডায়ালগের উপাদান দেখানো হচ্ছে।');
     if (opts.unchanged) {
       lines.push('পেজ আগের ধাপের মতোই আছে (unchanged) — পুরো লেখা আবার পাঠানো হয়নি, শুধু উপাদানের তালিকা।');
@@ -2518,8 +2726,11 @@ var Logic = (function () {
       });
       var line = '[' + el.ref + '] ' + sanitizeRole(el.role, el.tag) +
         ' "' + escapeQuoted(redactSnapshotText(cleanText(displayLabel, MAX_LABEL),
-          elSecretCtx)) + '"' + stateMarks(el);
+          elSecretCtx)) + '"' + stateMarks(el, customerPage || el.shopFilled);
       if (el.secret || el.sensitiveValue || isSensitiveValueElement(el) ||
+          el.shopFilled || (customerPage &&
+            (isInputLike(el) || isChoiceElement(el) || el.role === 'listbox' ||
+              String(el.tag || '').toLowerCase() === 'select')) ||
           (authPage && isInputLike(el))) line += ' val=(hidden)';
       else if (el.value != null && el.value !== '') {
         var v = String(el.value);
@@ -2535,7 +2746,7 @@ var Logic = (function () {
       if (!opts.unchanged && el.options && el.options.length) {
         line += ' options=[' + el.options.slice(0, 20).map(function (o) {
           return '"' + escapeQuoted(redactSnapshotText(cleanText(o.label != null ? o.label : o, 40),
-            secretContext)) + '"' + (o.selected ? '*' : '');
+            secretContext)) + '"' + (o.selected && !customerPage && !el.shopFilled ? '*' : '');
         }).join(', ') + ']';
       }
       if (!opts.unchanged && (el.href || el.ancestorHref)) {
@@ -2553,7 +2764,7 @@ var Logic = (function () {
     var omitted = snapshot.omitted || 0;
     if ((snapshot.elements || []).length > MAX_REFS) omitted += (snapshot.elements.length - MAX_REFS);
     if (omitted > 0) lines.push('(' + omitted + 'টি উপাদান জায়গার অভাবে বাদ গেছে)');
-    if (!opts.unchanged && snapshot.excerpt) {
+    if (!opts.unchanged && snapshot.excerpt && !customerPage) {
       lines.push('Page text: ' + escapeBrackets(redactSnapshotText(
         cleanText(snapshot.excerpt, MAX_EXCERPT), secretContext)));
     }
@@ -4889,6 +5100,11 @@ var Logic = (function () {
   function shouldUseVisionFallback(opts) {
     opts = opts || {};
     if (!opts.visionEnabled) return { use: false, reason: 'disabled' };
+    /* Never screenshot a shop customer-data page: the image would
+     * carry the customer's name/NID/phone/address to the model. */
+    if (opts.customerDataPage || opts.shopCustomerPage) {
+      return { use: false, reason: 'customer-data' };
+    }
     /* Never capture screenshots while a secret/OTP/payment page is active. */
     if (opts.safetyPause) return { use: false, reason: 'safety-pause' };
     if ((Number(opts.elementCount) || 0) === 0) return { use: true, reason: 'empty-dom' };
@@ -5434,6 +5650,12 @@ var Logic = (function () {
     redactDestination: redactDestination, digitCount: digitCount,
     hashString: hashString, fingerprint: fingerprint,
     isSecretElement: isSecretElement, isSensitiveValueElement: isSensitiveValueElement,
+    customerFieldCategory: customerFieldCategory,
+    elementHasCustomerValue: elementHasCustomerValue,
+    detectCustomerDataPage: detectCustomerDataPage,
+    snapshotHasCustomerData: snapshotHasCustomerData,
+    SHOP_TAINT_TTL_MS: SHOP_TAINT_TTL_MS, shopTaintKey: shopTaintKey,
+    pruneShopTaint: pruneShopTaint, isShopTainted: isShopTainted,
     classifySafety: classifySafety, safetyAckKey: safetyAckKey,
     isKnownEmbedFrame: isKnownEmbedFrame,
     isConsequentialLabel: isConsequentialLabel, isAuthElement: isAuthElement,
@@ -5534,7 +5756,7 @@ var Logic = (function () {
     voiceDataConsentState: voiceDataConsentState,
     VOICE_DATA_CATEGORIES: VOICE_DATA_CATEGORIES,
     escapePromptDelimiter: escapeUntrusted,
-    previewInfo: previewInfo,
+    previewInfo: previewInfo, previewScreenshotAllowed: previewScreenshotAllowed,
     sanitizeTaskHistory: sanitizeTaskHistory,
     addTaskHistory: addTaskHistory,
     taskStatusBn: taskStatusBn,

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ব্রাউজার এজেন্ট</title>
+<title>Desktop ব্রাউজার এজেন্ট</title>
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
       </svg>
     </div>
     <div class="brand-text">
-      <h1>ব্রাউজার এজেন্ট</h1>
+      <h1>Desktop ব্রাউজার এজেন্ট</h1>
       <p id="status" role="status">প্রস্তুত</p>
     </div>
   </div>
@@ -81,7 +81,7 @@
             <div class="row cw-row">
               <button id="gh-device-btn" type="button" class="btn-secondary">Device লগইন (public repo)</button>
               <button id="gh-pat-toggle" type="button" class="btn-ghost btn-compact">অথবা টোকেন</button>
-              <a id="fix-ci-btn" href="https://github.com/faridahmed6682-bussiness/browser-agent-extension/actions/workflows/auto-fix.yml" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-compact cw-link">🛠️ Fix CI</a>
+              <a id="fix-ci-btn" href="https://github.com/faridahmed6682-bussiness/desktop-agent-extension/actions/workflows/auto-fix.yml" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-compact cw-link">🛠️ Fix CI</a>
             </div>
             <div id="gh-pat-box" hidden>
               <label for="gh-pat-input" class="field-label">Fine-grained token (শুধু storage-এ mask হয়ে থাকে)</label>
@@ -191,8 +191,16 @@
       <section id="shop-section" class="shop-section" hidden aria-label="কম্পিউটার দোকানের টুল">
         <div class="cw-card">
           <h2 class="cw-title">🖥️ কম্পিউটার দোকান — আবেদন ও ফর্ম</h2>
-          <p class="hint">কাস্টমারের তথ্য শুধু এই কম্পিউটারেই থাকে, কোথাও পাঠানো হয় না। পাসওয়ার্ড/OTP/CAPTCHA/পেমেন্টের ধাপে থেমে যাবে — ওগুলো নিজে করবেন।</p>
+          <p class="hint">শনাক্ত হওয়া কাস্টমার-তথ্যের পেজে ঘরের মান, radio/checkbox/select-এর বাছাই, পেজের লেখা ও স্ক্রিনশট AI মডেলে পাঠানো হয় না। শনাক্তকরণ ঘরের লেবেল ও ভরা মান দেখে হয় — অচেনা লেবেল, ছবি/canvas বা অন্য সাইটের iframe-এর ভেতরের তথ্য ধরা নাও পড়তে পারে, আর পেজের ঠিকানা, শিরোনাম ও ঘরের লেবেল মডেলে যায়। তাই কাস্টমারের তথ্য খোলা থাকলে এজেন্ট চালানোর আগে নিজে দেখে নিন। ফর্ম পূরণে তথ্য শুধু আপনার বেছে নেওয়া আবেদনের সাইটে বসে; ফোনে স্ক্যান ও বাইরের AI ছবির ক্ষেত্রে নিচের অনুমতির নিয়ম প্রযোজ্য। পাসওয়ার্ড/OTP/CAPTCHA/পেমেন্টের ধাপে থেমে যাবে — ওগুলো নিজে করবেন।</p>
           <p id="shop-status" class="hint" role="status" aria-live="polite"></p>
+          <p id="shop-lock-status" class="hint" role="status" aria-live="polite"></p>
+          <div class="row cw-row">
+            <input id="shop-pin" type="password" autocomplete="off" placeholder="নতুন PIN (কমপক্ষে ৪ অক্ষর)" aria-label="দোকানের PIN">
+            <button id="shop-set-pin" type="button" class="btn-secondary shop-big">🔐 PIN বসান</button>
+            <button id="shop-unlock" type="button" class="btn-secondary shop-big" hidden>🔓 Unlock</button>
+            <button id="shop-lock" type="button" class="btn-ghost shop-big" hidden>🔒 Lock</button>
+            <button id="shop-pin-wipe" type="button" class="btn-ghost shop-big" hidden>🗑 PIN ভুলে গেছি — সব মুছে নতুন শুরু</button>
+          </div>
           <label class="field-label" for="shop-customer">কাস্টমার</label>
           <select id="shop-customer" aria-label="সেভ করা কাস্টমার"></select>
           <div class="shop-grid">
@@ -251,7 +259,7 @@
           <div class="row cw-row">
             <button id="shop-photo-make" type="button" class="btn-secondary shop-big">ছবি বানান</button>
             <button id="shop-photo-download" type="button" class="btn-primary shop-big">⬇ ছবি নামান</button>
-            <button id="shop-photo-sheet" type="button" class="btn-secondary shop-big">🖨 4×6 শিট (৪টি)</button>
+            <button id="shop-photo-sheet" type="button" class="btn-secondary shop-big">🖨 4×6 শিট</button>
           </div>
         </div>
         <div class="cw-card">
@@ -430,7 +438,7 @@
         </label>
         <label class="toggle-row" for="visionFallback">
           <input id="visionFallback" type="checkbox" aria-label="দরকারে স্ক্রিনশট ফলব্যাক">
-          <span>দরকারে স্ক্রিনশট ফলব্যাক (DOM খালি/আটকে গেলে; পাসওয়ার্ড/OTP/পেমেন্ট পেজে কখনো নয়)</span>
+          <span>দরকারে স্ক্রিনশট ফলব্যাক (DOM খালি/আটকে গেলে; পাসওয়ার্ড/OTP/পেমেন্ট ও শনাক্ত হওয়া কাস্টমার-তথ্যের পেজে কখনো নয়)</span>
         </label>
         <label class="toggle-row" for="showBadges">
           <input id="showBadges" type="checkbox" aria-label="হলুদ নম্বর ব্যাজ দেখাও">

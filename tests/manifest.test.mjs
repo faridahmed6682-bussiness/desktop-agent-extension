@@ -22,11 +22,12 @@ test('firefox manifest: event page, sidebar, gecko + android, data collection', 
   assert.equal(m.manifest_version, 3);
   assert.deepEqual(m.background.scripts, ['logic.js', 'github-client.js', 'background.js']);
   assert.equal(m.sidebar_action.default_panel, 'panel.html');
-  assert.equal(m.browser_specific_settings.gecko.id, 'agent@farid.browseragent');
+  assert.equal(m.browser_specific_settings.gecko.id, 'desktop@farid.browseragent');
+  assert.match(m.name, /Desktop Browser Agent/);
   assert.equal(m.browser_specific_settings.gecko.strict_min_version, '140.0');
   assert.deepEqual(
     m.browser_specific_settings.gecko.data_collection_permissions.required,
-    ['websiteContent', 'browsingActivity', 'websiteActivity', 'searchTerms', 'authenticationInfo']);
+    ['websiteContent', 'browsingActivity', 'websiteActivity', 'searchTerms', 'authenticationInfo', 'personallyIdentifyingInfo']);
   assert.ok(m.permissions.includes('alarms'));
   assert.equal(m.browser_specific_settings.gecko_android.strict_min_version, '142.0');
   assert.ok(!m.permissions.includes('sidePanel'));

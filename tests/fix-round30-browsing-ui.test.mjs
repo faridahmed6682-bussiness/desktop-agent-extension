@@ -20,7 +20,12 @@ test('live preview card: capture img + URL/title/favicon, sanitised', () => {
   // image validated before it is shown, shown locally only.
   const fn = panel.slice(panel.indexOf('async function refreshPreview'),
     panel.indexOf('function timelineTick'));
-  assert.match(fn, /t\.active !== true \|\| state\.pauseCardOpen/);
+  assert.match(fn, /Logic\.previewScreenshotAllowed/);
+  assert.match(fn, /tabActive: t\.active === true/);
+  assert.match(fn, /pauseCardOpen: !!state\.pauseCardOpen/);
+  assert.match(fn, /customerDataTabId: state\.customerDataTabId/);
+  assert.match(fn, /baShopTaint/);
+  assert.match(fn, /clearPreviewImage\(\)/);
   assert.match(fn, /capture-visible-tab/);
   assert.match(panel, /Logic\.sanitizeCaptureDataUrl\(imgUrl\)/);
   assert.match(panel, /refreshPreview\(tab\)/); // per-step refresh

@@ -1441,11 +1441,16 @@ if (typeof globalThis !== 'undefined') {
     lastCompletedWorkflow: null,
     taskHistory: [],
     previewCaptureAt: 0,
+    previewCaptureTabId: null,
+    previewCaptureUrl: '',
+    customerDataTabId: null,
     timelineTicks: []
   };
 
   /* ---------- long-running tasks: plan, checkpoint, wake lock, vision, AMO consent ---------- */
-  var VOICE_DATA_CATEGORIES = ['personalCommunications', 'personallyIdentifyingInfo'];
+  /* personallyIdentifyingInfo is required (shop/scan/photo); the
+   * optional voice consent left to request is communications. */
+  var VOICE_DATA_CATEGORIES = ['personalCommunications'];
 
   function isFirefoxBrowser() {
     try {
@@ -1639,6 +1644,9 @@ if (typeof globalThis !== 'undefined') {
   async function requestVisionCapture(tab) {
     /* Only capture when the work tab is actually active, so we never screenshot the panel tab. */
     if (!tab || tab.active !== true) return '';
+    /* Defence in depth: never screenshot a known customer page,
+     * even if a caller forgets the shouldUseVisionFallback gate. */
+    if (state.customerDataTabId != null && tab.id === state.customerDataTabId) return '';
     var somShown = false;
     try {
       var somRes = await withTimeout(sendToTab(tab.id, { type: 'show-som', maxMarks: 40 }), 1200, 'show-som').catch(function () { return null; });
@@ -3509,6 +3517,12 @@ if (typeof globalThis !== 'undefined') {
     }
     refreshPauseBtn();
   }
+  function clearPreviewImage() {
+    var img = $('preview-img');
+    if (img) { img.hidden = true; img.removeAttribute('src'); }
+    state.previewCaptureTabId = null;
+    state.previewCaptureUrl = '';
+  }
   function updatePreview(tab, imgUrl) {
     var info = Logic.previewInfo(tab || {});
     var title = $('preview-title');
@@ -3523,14 +3537,32 @@ if (typeof globalThis !== 'undefined') {
     }
     if (img && imgUrl) {
       var safe = Logic.sanitizeCaptureDataUrl(imgUrl);
-      if (safe) { img.src = safe; img.hidden = false; }
+      if (safe) {
+        img.src = safe; img.hidden = false;
+        state.previewCaptureTabId = tab && tab.id != null ? tab.id : null;
+        state.previewCaptureUrl = (tab && tab.url) || '';
+      } else {
+        clearPreviewImage();
+      }
+    } else if (img && state.previewCaptureTabId != null &&
+        (!tab || tab.id !== state.previewCaptureTabId ||
+         (tab.url || '') !== state.previewCaptureUrl)) {
+      /* Stale capture from another tab/URL: never keep showing it
+       * (it may be the customer page the operator just opened). */
+      clearPreviewImage();
     }
   }
   /* Live preview refresh: tab title/URL/favicon always; a capture
    * image only when the work tab is the active tab (never a
-   * screenshot of the panel itself), throttled, and never while
-   * a secret-step pause card is open. The image is shown locally
-   * in this panel only — never stored or sent anywhere. */
+   * screenshot of the panel itself), throttled, never while a
+   * secret-step pause card is open, and never of a shop customer
+   * page — known from the last snapshot (customerDataTabId) or
+   * shop-tainted by URL (reload / no snapshot yet). The gate is
+   * re-checked when the capture returns: the tab may have
+   * navigated to the customer page while capture was in flight.
+   * A blocked gate also clears any earlier preview image. The
+   * image is shown locally in this panel only — never stored or
+   * sent anywhere. */
   async function refreshPreview(tab) {
     try {
       var t = tab || null;
@@ -3542,15 +3574,56 @@ if (typeof globalThis !== 'undefined') {
       }
       if (!t) return;
       updatePreview(t, '');
-      if (t.active !== true || state.pauseCardOpen) return;
+      var gateOpts = function (taintMap) {
+        return {
+          tabActive: t.active === true,
+          pauseCardOpen: !!state.pauseCardOpen,
+          customerDataTabId: state.customerDataTabId,
+          tabId: t.id,
+          taintMap: taintMap || null,
+          url: t.url || '',
+          now: Date.now()
+        };
+      };
+      if (!Logic.previewScreenshotAllowed(gateOpts(null)).allowed) {
+        clearPreviewImage();
+        return;
+      }
       var now = Date.now();
       if (now - state.previewCaptureAt < 4000) return;
+      var taintData = await storageGet(['baShopTaint'])
+        .catch(function () { return null; });
+      var taintMap = taintData && taintData.baShopTaint;
+      if (!Logic.previewScreenshotAllowed(gateOpts(taintMap)).allowed) {
+        clearPreviewImage();
+        return;
+      }
       state.previewCaptureAt = now;
+      var captureTabId = t.id, captureUrl = t.url || '';
       var res = await withTimeout(api.runtime.sendMessage({
         type: 'capture-visible-tab',
         windowId: typeof t.windowId === 'number' ? t.windowId : null
       }), 5000, 'capture-visible-tab').catch(function () { return null; });
-      if (res && res.ok && res.dataUrl) updatePreview(t, res.dataUrl);
+      if (!res || !res.ok || !res.dataUrl) return;
+      /* Re-check after capture: same tab, same URL, still allowed. */
+      var nowTab = t;
+      if (api.tabs && api.tabs.get && captureTabId != null) {
+        nowTab = await tabOp(api.tabs.get(captureTabId), 'tabs.get')
+          .catch(function () { return null; });
+      }
+      if (!nowTab || nowTab.id !== captureTabId ||
+          (nowTab.url || '') !== captureUrl) {
+        clearPreviewImage();
+        return;
+      }
+      var recheck = gateOpts(taintMap);
+      recheck.tabActive = nowTab.active === true;
+      recheck.url = nowTab.url || '';
+      if (!Logic.previewScreenshotAllowed(recheck).allowed) {
+        clearPreviewImage();
+        return;
+      }
+      updatePreview(nowTab, res.dataUrl);
     } catch (e) { /* preview is best-effort; the run continues */ }
   }
   /* Step timeline ticks (browser mode): previous tick completes
@@ -3814,7 +3887,10 @@ if (typeof globalThis !== 'undefined') {
       if (state.running && !state.interruptCardOpen) {
         state.interrupt.phase = 'gate';
       }
-      if (kind === 'pause') state.pauseCardOpen = true;
+      if (kind === 'pause') {
+        state.pauseCardOpen = true;
+        clearPreviewImage(); /* no preview screenshot beside a secret step */
+      }
       build(card, done);
       card.scrollIntoView({ block: 'nearest' });
       if (plan.bringPanel) bringPanelToFront();
@@ -5693,8 +5769,12 @@ if (typeof globalThis !== 'undefined') {
           var signature = Logic.snapshotSignature(snapshot);
           var unchanged = signature === prevSignature;
           prevSignature = signature;
+          var customerDataPage = Logic.snapshotHasCustomerData(snapshot);
+          state.customerDataTabId = customerDataPage ? tab.id : null;
+          if (customerDataPage) clearPreviewImage();
           var visDecision = Logic.shouldUseVisionFallback({
             visionEnabled: state.visionFallback,
+            customerDataPage: customerDataPage,
             safetyPause: safety.pause,
             elementCount: (snapshot.elements || []).length,
             consecutiveStale: staleCount,
@@ -5708,6 +5788,10 @@ if (typeof globalThis !== 'undefined') {
               notice = (notice ? notice + ' ' : '') +
                 'স্ক্রিনশট ফলব্যাক সক্রিয় (' + visDecision.reason + '); ছবির হলুদ নম্বরযুক্ত ব্যাজগুলো [ref] নম্বরের সাথে মেলে।';
             }
+          }
+          if (customerDataPage) {
+            notice = (notice ? notice + ' ' : '') +
+              'শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ: ঘরের মান/radio-checkbox-select-এর বাছাই/পেজের লেখা/স্ক্রিনশট মডেলে পাঠানো হয়নি (ঠিকানা/শিরোনাম/লেবেল গেছে)।';
           }
           if (!(snapshot.elements || []).length) {
             notice = notice || 'পেজ থেকে কোনো উপাদান পাওয়া যায়নি (DOM খালি/canvas হতে পারে)। ' +

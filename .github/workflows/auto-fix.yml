@@ -1,4 +1,4 @@
-# Auto bug-fix loop for CI failures (browser-agent-extension).
+# Auto bug-fix loop for CI failures (desktop-agent-extension).
 #
 # Flow: CI ("CI" workflow) finishes red on main -> this workflow
 # pulls the EXACT failing lines from the failed job logs with `gh`,

@@ -126,8 +126,13 @@ test('mini-mic consent gate fails closed; voice consent state matrix', () => {
   assert.equal(Logic.voiceDataConsentState(null, true), 'denied');
   assert.equal(Logic.voiceDataConsentState({}, true), 'denied');
   assert.equal(Logic.voiceDataConsentState({ data_collection: [] }, true), 'request');
+  /* PII is required (shop/scan/photo); optional voice consent is
+   * personalCommunications alone. */
+  assert.deepEqual(Logic.VOICE_DATA_CATEGORIES, ['personalCommunications']);
   assert.equal(Logic.voiceDataConsentState(
-    { data_collection: ['personalCommunications'] }, true), 'request');
+    { data_collection: ['personallyIdentifyingInfo'] }, true), 'request');
+  assert.equal(Logic.voiceDataConsentState(
+    { data_collection: ['personalCommunications'] }, true), 'granted');
   assert.equal(Logic.voiceDataConsentState(
     { data_collection: Logic.VOICE_DATA_CATEGORIES }, true), 'granted');
   assert.equal(Logic.voiceDataConsentState({}, false), 'not-applicable');

@@ -118,17 +118,17 @@ jobs:
           set -o pipefail
           npx --yes web-ext@10.10.0 lint --source-dir dist/firefox 2>&1 | tee lint.log
 
-      # One naming story: browser-agent-extension-{chrome,firefox-unsigned,android-lemur}-v1.0.<run>.zip
+      # One naming story: desktop-agent-extension-{chrome,firefox-unsigned,android-lemur}-v1.0.<run>.zip
       # The Firefox zip is UNSIGNED (AMO submission package), never a
       # directly installable .xpi.
       - name: Zip artifacts
         shell: bash
         run: |
           set -o pipefail
-          CHROME_ZIP="browser-agent-extension-chrome-v1.0.${{ github.run_number }}.zip"
-          FIREFOX_ZIP="browser-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip"
-          ANDROID_ZIP="browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip"
-          ANDROID_CRX="browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx"
+          CHROME_ZIP="desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip"
+          FIREFOX_ZIP="desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip"
+          ANDROID_ZIP="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip"
+          ANDROID_CRX="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx"
           # Every packaging command is captured to zip.log (pipefail
           # keeps a zip failure fatal) so the failure summary shows
           # the exact failing line instead of an empty section.
@@ -149,7 +149,7 @@ jobs:
           sha256sum -c SHA256SUMS.txt 2>&1 | tee -a zip.log
           cp SHA256SUMS.txt sha256.log
           {
-            echo "## Browser Agent build v1.0.${{ github.run_number }}"
+            echo "## Desktop Browser Agent build v1.0.${{ github.run_number }}"
             echo '```'
             cat sha256.log
             echo '```'
@@ -159,15 +159,15 @@ jobs:
         id: upload-artifact
         uses: actions/upload-artifact@v4
         with:
-          name: browser-agent-dist
+          name: desktop-agent-dist
           # Default is warn: a missing asset would pass CI and only
           # surface in the release job. Missing files must fail here.
           if-no-files-found: error
           path: |
-            browser-agent-extension-chrome-v1.0.${{ github.run_number }}.zip
-            browser-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip
-            browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip
-            browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx
+            desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip
+            desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip
+            desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip
+            desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx
             SHA256SUMS.txt
 
       # Job summary must show the EXACT failing error lines, not just
@@ -222,7 +222,7 @@ jobs:
         id: download-artifact
         uses: actions/download-artifact@v4
         with:
-          name: browser-agent-dist
+          name: desktop-agent-dist
 
       - name: Create release (fail loudly if it already exists)
         id: create-release
@@ -233,10 +233,10 @@ jobs:
         run: |
           set -o pipefail
           TAG="v1.0.${{ github.run_number }}"
-          CHROME_ZIP="browser-agent-extension-chrome-v1.0.${{ github.run_number }}.zip"
-          FIREFOX_ZIP="browser-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip"
-          ANDROID_ZIP="browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip"
-          ANDROID_CRX="browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx"
+          CHROME_ZIP="desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip"
+          FIREFOX_ZIP="desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip"
+          ANDROID_ZIP="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip"
+          ANDROID_CRX="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx"
           # Version story: TAG/manifest/assets are all 1.0.<run_number>.
           # A re-run of the same run keeps the same run_number, so it
           # targets the same TAG and must refuse below rather than
@@ -277,8 +277,8 @@ jobs:
           # the time the release job runs.
           gh release create "$TAG" "$CHROME_ZIP" "$FIREFOX_ZIP" "$ANDROID_ZIP" "$ANDROID_CRX" SHA256SUMS.txt \
             --target "$GITHUB_SHA" \
-            --title "Browser Agent $TAG" \
-            --notes "Chrome: unzip, then Load unpacked the extracted folder (manifest.json at its root), Chrome 121+. Firefox: the firefox-unsigned zip is NOT installable as-is — it is the AMO submission package; a signed XPI from AMO (unlisted) is required for persistent install (see README/docs). Android: browser-agent-extension-android-lemur .zip and packed .crx for Lemur Browser (Quetta fallback), panel opens as a tab, phone proof owed. The .crx is signed with an ephemeral CI key, so its extension ID changes every release (no update continuity; remove the old one before installing a new .crx). SHA256SUMS.txt has checksums for all assets." 2>&1 | tee -a release.log
+            --title "Desktop Browser Agent $TAG" \
+            --notes "Chrome: unzip, then Load unpacked the extracted folder (manifest.json at its root), Chrome 121+. Firefox: the firefox-unsigned zip is NOT installable as-is — it is the AMO submission package; a signed XPI from AMO (unlisted) is required for persistent install (see README/docs). Android: desktop-agent-extension-android-lemur .zip and packed .crx for Lemur Browser (Quetta fallback), panel opens as a tab, phone proof owed. The .crx is signed with an ephemeral CI key, so its extension ID changes every release (no update continuity; remove the old one before installing a new .crx). SHA256SUMS.txt has checksums for all assets." 2>&1 | tee -a release.log
 
       - name: Release failure summary (exact failing lines)
         if: failure()

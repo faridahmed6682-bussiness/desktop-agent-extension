@@ -27,18 +27,26 @@
   function matchGovField(desc) {
     var shop = (typeof globalThis !== 'undefined' && globalThis.BrowserAgentShop) || null;
     if (shop && shop.isHumanStopField && shop.isHumanStopField(desc)) return null;
-    var d = desc || {}, text = norm([d.label, d.name, d.id, d.placeholder].join(' '));
-    if (!text) return null;
-    var best = null, len = 0;
-    GOV_FIELDS.forEach(function (f) { f.aliases.forEach(function (a) {
-      var na = norm(a); if (text.indexOf(na) !== -1 && na.length > len) { best = f.key; len = na.length; }
-    }); });
-    return best;
+    var d = desc || {};
+    /* Descriptor separation: label/name/id first; placeholder is a
+     * hint judged separately, only as a fallback (never joined, so
+     * label "SSC" + placeholder "Roll" cannot invent "ssc roll",
+     * and a placeholder example cannot override the label). */
+    function bestIn(text) {
+      var best = null, len = 0;
+      GOV_FIELDS.forEach(function (f) { f.aliases.forEach(function (a) {
+        var na = norm(a); if (na && text.indexOf(na) !== -1 && na.length > len) { best = f.key; len = na.length; }
+      }); });
+      return best;
+    }
+    return bestIn(norm([d.label, d.name, d.id].join(' '))) ||
+      bestIn(norm(d.placeholder));
   }
   /* --- Approval gate: one clear Bengali confirm before consequential acts --- */
   function approvalPlan(action, detail) {
     var d = detail || {};
     var titles = { fill: 'ফর্মে তথ্য বসানো হবে', upload: 'ছবি বাইরের site-এ যাবে',
+      scan: 'ফোন scan শুরু হবে — ছবি server হয়ে এই computer-এ আসবে, নামার পর server-এর কপি মুছে দেওয়ার অনুরোধ যাবে',
       scanApply: 'স্ক্যানের তথ্য ফর্মে বসবে', submit: 'Submit মানুষ নিজে করবে', delete: 'তথ্য মুছে যাবে' };
     if (!titles[action]) return { ok: false, error: 'অজানা কাজ' };
     if (action === 'submit') return { ok: false, humanOnly: true, error: titles[action] + ' — extension submit করবে না।' };
@@ -56,15 +64,18 @@
     var left = QR_TTL_MS - (now - createdAt);
     return left <= 0 ? { state: 'expired', leftMs: 0 } : { state: 'waiting', leftMs: left };
   }
-  /* --- Offline OCR plan: bundled Tesseract if present, else TextDetector --- */
+  /* --- OCR plan: Tesseract if bundled, else TextDetector, else paste.
+   * Stock Chrome has no TextDetector: that must NEVER block the QR scan.
+   * The image still arrives, is kept (preview/download, EXIF stripped),
+   * and the operator pastes the text for local field extraction. --- */
   function ocrPlan(env) {
     var e = env || {};
-    if (e.tesseract) return { engine: 'tesseract', langs: 'ben+eng', offline: true,
+    if (e.tesseract) return { engine: 'tesseract', langs: 'ben+eng', offline: true, canScan: true,
       note: 'Offline বাংলা+English OCR (Tesseract) — ছবি computer-এর বাইরে যাবে না।' };
-    if (e.textDetector) return { engine: 'textdetector', langs: 'auto', offline: true,
+    if (e.textDetector) return { engine: 'textdetector', langs: 'auto', offline: true, canScan: true,
       note: 'Browser-এর built-in OCR — ছবি বাইরে যাবে না।' };
-    return { engine: 'paste', langs: '', offline: true,
-      note: 'এই browser-এ OCR নেই — লেখা paste করুন। Tesseract bundle বসালে offline বাংলা OCR চলবে।' };
+    return { engine: 'paste', langs: '', offline: true, canScan: true,
+      note: 'এই browser-এ built-in OCR নেই, তবু QR scan চলবে — ছবি এই computer-এ থাকবে (preview/download), লেখা paste করলেই তথ্য বের হবে।' };
   }
   /* --- Paper straighten: bright-paper quad from grayscale --- */
   function findPaperCorners(gray, w, h) {
@@ -130,6 +141,13 @@
   var btn = $('paper-straighten');
   if (!btn) return;
   function note(m) { var e = $('paper-status'); if (e) e.textContent = m; }
+  /* Stale guard: a new paper file invalidates the old download. */
+  var paperFile = $('paper-file');
+  if (paperFile) paperFile.addEventListener('change', function () {
+    var dl = $('paper-download'), prev = $('paper-preview');
+    if (dl) { dl.hidden = true; dl.removeAttribute('href'); }
+    if (prev) { prev.hidden = true; prev.removeAttribute('src'); }
+  });
   btn.addEventListener('click', function () {
     var f = $('paper-file').files[0];
     if (!f) { note('আগে কাগজের ছবি বেছে নিন।'); return; }

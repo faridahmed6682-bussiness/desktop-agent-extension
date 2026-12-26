@@ -12,10 +12,10 @@ const SHARED_FILES = ['logic.js', 'content.js', 'background.js', 'panel.html', '
 function baseManifest(version) {
   return {
     manifest_version: 3,
-    name: 'Browser Agent — ব্রাউজার এজেন্ট',
+    name: 'Desktop Browser Agent — ডেস্কটপ ব্রাউজার এজেন্ট',
     version,
     description: 'বাংলায় নির্দেশ দিন, এজেন্ট পেজে কাজ করবে। পাসওয়ার্ড/OTP/কার্ডের ধাপে থেমে যাবে।',
-    action: { default_title: 'ব্রাউজার এজেন্ট', default_icon: 'icons/icon-48.png' },
+    action: { default_title: 'Desktop ব্রাউজার এজেন্ট', default_icon: 'icons/icon-48.png' },
     icons: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' },
     permissions: ['tabs', 'scripting', 'storage', 'alarms'],
     host_permissions: ['<all_urls>'],
@@ -54,14 +54,22 @@ export function androidManifest(version = pkg.version) {
 export function firefoxManifest(version = pkg.version) {
   const m = baseManifest(version);
   m.background = { scripts: ['logic.js', 'github-client.js', 'background.js'] };
-  m.sidebar_action = { default_panel: 'panel.html', default_title: 'ব্রাউজার এজেন্ট' };
+  m.sidebar_action = { default_panel: 'panel.html', default_title: 'Desktop ব্রাউজার এজেন্ট' };
   m.browser_specific_settings = {
     gecko: {
-      id: 'agent@farid.browseragent',
+      /* Distinct from the Android/mobile extension
+       * (agent@farid.browseragent): desktop installs, settings
+       * and AMO listing must never collide with it. */
+      id: 'desktop@farid.browseragent',
       strict_min_version: '140.0',
       data_collection_permissions: {
-          required: ['websiteContent', 'browsingActivity', 'websiteActivity', 'searchTerms', 'authenticationInfo'],
-          optional: ['personalCommunications', 'personallyIdentifyingInfo']
+          /* personallyIdentifyingInfo is REQUIRED on desktop: shop
+           * customer profiles, phone-scan documents and customer
+           * photos are core flows (form-fill target site, scan
+           * server, consented external photo sites). Only voice
+           * communications stay optional. */
+          required: ['websiteContent', 'browsingActivity', 'websiteActivity', 'searchTerms', 'authenticationInfo', 'personallyIdentifyingInfo'],
+          optional: ['personalCommunications']
         }
     },
     gecko_android: { strict_min_version: '142.0' }

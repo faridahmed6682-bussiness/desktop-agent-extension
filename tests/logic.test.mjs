@@ -92,7 +92,10 @@ test('formatSnapshot caps refs at 100, hides secret values, redacts digits', () 
   assert.ok(!text.includes('hunter2secret'));
   assert.ok(text.includes('val=(hidden)'));
   assert.ok(!text.includes('01712345678'));
-  assert.ok(text.includes('500'));
+  /* single filled Phone field = customer page: excerpt dropped
+   * whole, not merely digit-redacted (re-audit P1-2) */
+  assert.ok(!text.includes('500'));
+  assert.ok(text.includes('শনাক্ত হওয়া কাস্টমারের তথ্যসহ পেজ'));
   assert.ok(text.includes('[100]'));
   assert.ok(!text.includes('[101]'));
   assert.ok(text.includes('বাদ গেছে'));

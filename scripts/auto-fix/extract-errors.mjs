@@ -120,9 +120,11 @@ export function referencedPaths(lines) {
   for (const line of lines ?? []) {
     for (const m of String(line).matchAll(new RegExp(FILE_LINE_RE, 'g'))) {
       let p = m[1].replace(/^\.\//, '');
-      const marker = '/browser-agent-extension/';
-      const idx = p.lastIndexOf(marker);
-      if (idx >= 0) p = p.slice(idx + marker.length);
+      for (const marker of ['/desktop-agent-extension/',
+        '/browser-agent-extension/']) {
+        const idx = p.lastIndexOf(marker);
+        if (idx >= 0) { p = p.slice(idx + marker.length); break; }
+      }
       if (p.startsWith('/') || p.includes('node_modules/')) continue;
       if (/^(src|tests|scripts)\//.test(p) || /^[\w.-]+\.(?:mjs|js|json)$/.test(p)) {
         found.add(p);

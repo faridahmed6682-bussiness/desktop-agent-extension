@@ -1,4 +1,4 @@
-# GitHub repo setup checklist — Browser Agent (browser-agent-extension)
+# GitHub repo setup checklist — Desktop Browser Agent (desktop-agent-extension)
 
 Non-code checklist only. Listing copy (description, topics, AMO text) has ONE source: `docs/listing-text.md` — copy from there, do not maintain a second version here.
 
@@ -7,7 +7,7 @@ Non-code checklist only. Listing copy (description, topics, AMO text) has ONE so
 Command run:
 
 ```bash
-GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/faridahmed6682-bussiness/browser-agent-extension.git
+GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/faridahmed6682-bussiness/desktop-agent-extension.git
 ```
 
 Result: exit 128 — `fatal: could not read Username for 'https://github.com': terminal prompts disabled`.
@@ -17,7 +17,7 @@ Interpretation: the repo is **not reachable as a public repo yet**. GitHub gives
 ## 1. Create the repo
 
 - [ ] Owner: `faridahmed6682-bussiness` (exact spelling — "bussiness", not "business")
-- [ ] Repository name: `browser-agent-extension`
+- [ ] Repository name: `desktop-agent-extension`
 - [ ] Visibility: **Public**
 - [ ] If the extension code is being prepared locally first (expected): create it **empty** — do NOT tick "Add a README file", ".gitignore", or "Choose a license" at creation time. An auto-initialised commit creates unrelated history that then has to be merged/force-pushed over. Push the prepared tree as the first commit instead.
 - [ ] If instead starting from scratch on GitHub: tick README only, and add `.gitignore` matching the actual stack.
@@ -81,10 +81,10 @@ web-automation
 One GitHub Release per version, assets named with browser + version, no spaces, lowercase:
 
 ```text
-browser-agent-extension-chrome-v1.0.<run_number>.zip
-browser-agent-extension-firefox-unsigned-v1.0.<run_number>.zip
-browser-agent-extension-android-lemur-v1.0.<run_number>.zip
-browser-agent-extension-android-lemur-v1.0.<run_number>.crx
+desktop-agent-extension-chrome-v1.0.<run_number>.zip
+desktop-agent-extension-firefox-unsigned-v1.0.<run_number>.zip
+desktop-agent-extension-android-lemur-v1.0.<run_number>.zip
+desktop-agent-extension-android-lemur-v1.0.<run_number>.crx
 SHA256SUMS.txt
 ```
 
@@ -93,7 +93,7 @@ SHA256SUMS.txt
 - [ ] After AMO signing (§9), the signed file is attached to the **same** release as an additional asset, never replacing the unsigned zip:
 
   ```text
-  browser-agent-extension-firefox-signed-v1.0.<run_number>.xpi
+  desktop-agent-extension-firefox-signed-v1.0.<run_number>.xpi
   ```
 
 - [ ] Release title: `Browser Agent v1.0.<run_number>` (as the workflow creates it; tag is `v1.0.<run_number>`). Release notes: install steps per browser, the Firefox unsigned-zip caveat, the Android Lemur zip + packed .crx (ephemeral signing key: extension ID changes every release, no update continuity), and `SHA256SUMS.txt` checksums.
@@ -119,25 +119,25 @@ SHA256SUMS.txt
 
 Signing is a **manual, after-release** step; the GitHub release does not wait for it, and the Chrome zip is usable immediately.
 
-1. [ ] Wait for the GitHub Release `v1.0.<run_number>` to publish; download `browser-agent-extension-firefox-unsigned-v1.0.<run_number>.zip` from it (sign the exact published artifact, not a local rebuild).
+1. [ ] Wait for the GitHub Release `v1.0.<run_number>` to publish; download `desktop-agent-extension-firefox-unsigned-v1.0.<run_number>.zip` from it (sign the exact published artifact, not a local rebuild).
 2. [ ] Go to addons.mozilla.org → Developer Hub → Submit a New Add-on (first time) or the add-on's page → Upload New Version (later releases). Sign in with the owner's Mozilla account — this login is the owner's, done in the browser, credentials never in chat.
 3. [ ] Choose distribution:
    - **Listed** (public on AMO): discoverable, Mozilla review queue applies, updates delivered by AMO.
    - **Unlisted / self-distribution**: signed `.xpi` returned for hosting on GitHub Releases, no public AMO listing, faster. This matches the asset plan in §6 — pick this unless a public AMO listing is explicitly wanted.
 4. [ ] Upload the zip; fix any validator errors (manifest issues, missing icons, etc.) in code and cut a new release rather than hand-editing the zip.
 5. [ ] If the submitted code is bundled/minified/transpiled, AMO requires the **source code** for review: submit a source zip (repo source at that tag + build instructions) when prompted. Keep build steps documented in the repo so this is a zip of the tagged tree, not archaeology.
-6. [ ] After signing completes, download the signed `.xpi`, rename to `browser-agent-extension-firefox-signed-v1.0.<run_number>.xpi`, and attach it to the same GitHub Release (§6). Update the release notes: Firefox users install the signed `.xpi`.
+6. [ ] After signing completes, download the signed `.xpi`, rename to `desktop-agent-extension-firefox-signed-v1.0.<run_number>.xpi`, and attach it to the same GitHub Release (§6). Update the release notes: Firefox users install the signed `.xpi`.
 7. [ ] Repeat per release — every Firefox version needs its own signing; a signed `.xpi` from an older version does not cover a newer zip.
 8. [ ] Chrome Web Store submission, if wanted later, is a separate manual process (developer account, review) using the Chrome zip; not part of this checklist's release flow.
 
 ## 10. First-release smoke check
 
-- [ ] `git ls-remote https://github.com/faridahmed6682-bussiness/browser-agent-extension.git` answers without login and shows `refs/heads/main`.
+- [ ] `git ls-remote https://github.com/faridahmed6682-bussiness/desktop-agent-extension.git` answers without login and shows `refs/heads/main`.
 - [ ] Repo home shows description + topics; Issues tab present; Wiki/Projects tabs absent.
 - [ ] First workflow run publishes release `v1.0.<run_number>` with both zips attached; manifest version inside each zip matches the tag.
 - [ ] Chrome zip loads unpacked; Firefox zip loads temporarily via `about:debugging`; signed `.xpi` (after §9) installs permanently in release Firefox.
 - [ ] Green release ≠ proven on the owner's phone/desktop browsers — install test by the owner still owed after first release. Firefox Android panel is not phone-proven; Edge is unproven.
-- [ ] Privacy policy URL set wherever asked (AMO listing, repo About if wanted): https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+- [ ] Privacy policy URL set wherever asked (AMO listing, repo About if wanted): https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 ## 11. Build + audit verification checklist (every release)
 
@@ -179,8 +179,9 @@ these are the v1 systems (see README "v1 vs later" table):
 - [ ] Voice declaration: Gemini Live mic audio (Google,
       `wss://generativelanguage.googleapis.com`) + Web Speech `bn-BD`
       (browser speech service) disclosed in privacy/listing/reviewer
-      notes; `personalCommunications` + `personallyIdentifyingInfo`
-      added to the manifest as `optional` with runtime
+      notes; `personalCommunications` in the manifest as
+      `optional` (and `personallyIdentifyingInfo` as `required`
+      for shop/scan/photo) with runtime
       `permissions.request`/`getAll` gate (or `required` if no gate)
       before any AMO submission — currently absent, submission
       blocked on this. Keys `storage.local` only; Live preset names

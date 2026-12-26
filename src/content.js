@@ -18,6 +18,95 @@
 
   var state = { snapshotId: 0, refs: new Map(), stoppedRunId: null, activeRunId: null, openRoots: [] };
 
+  /* Shop customer-page taint (hashed origin+path -> timestamp, no
+   * customer values): set when a snapshot sees shop-filled fields,
+   * so after a reload (DOM marker gone, values restored prefilled)
+   * the page is still blocked from model summary/screenshot.
+   * The stored map loads asynchronously: a snapshot taken before
+   * it lands must WAIT for it (bounded), and if the load fails or
+   * times out the snapshot fails closed (treated as a customer
+   * page) instead of leaking excerpt/values/screenshot on a
+   * tainted page whose fields happened to clear. Entries written
+   * before the load lands are merged with the stored map, never
+   * overwritten by it, and the storage write is deferred until
+   * after the merge so other pages' taints are not clobbered. */
+  var shopTaint = {};
+  var shopTaintReady = null; /* Promise<boolean loaded> */
+  function loadShopTaint() {
+    if (shopTaintReady) return shopTaintReady;
+    if (!api.storage || !api.storage.local) {
+      /* No storage at all: taint cannot persist, field detection
+       * still applies — not an unknown-taint race. */
+      shopTaintReady = Promise.resolve(true);
+      return shopTaintReady;
+    }
+    shopTaintReady = new Promise(function (resolve) {
+      var settled = false;
+      var done = function (stored, ok) {
+        if (settled) return;
+        settled = true;
+        if (ok) {
+          var merged = Logic.pruneShopTaint(stored, Date.now());
+          Object.keys(shopTaint).forEach(function (k) {
+            if (!merged[k] || shopTaint[k] > merged[k]) {
+              merged[k] = shopTaint[k];
+            }
+          });
+          shopTaint = Logic.pruneShopTaint(merged, Date.now());
+        } else {
+          /* Retry on the next snapshot instead of caching failure. */
+          shopTaintReady = null;
+        }
+        resolve(ok);
+      };
+      try {
+        var taintP = api.storage.local.get(['baShopTaint']);
+        if (taintP && taintP.then) {
+          taintP.then(function (v) { done(v && v.baShopTaint, true); })
+            .catch(function () { done(null, false); });
+        } else {
+          /* Callback-style storage (no promise returned). */
+          api.storage.local.get(['baShopTaint'], function (v) {
+            var err = api.runtime && api.runtime.lastError;
+            done(v && v.baShopTaint, !err);
+          });
+        }
+      } catch (e) { done(null, false); }
+    });
+    return shopTaintReady;
+  }
+  loadShopTaint();
+  /* Resolves true only when the stored taint is known; false on
+   * load failure/timeout so the caller can fail closed. */
+  function awaitShopTaint(timeoutMs) {
+    return Promise.race([
+      loadShopTaint(),
+      new Promise(function (resolve) {
+        setTimeout(function () { resolve(false); }, timeoutMs);
+      })
+    ]);
+  }
+  function persistShopTaint() {
+    if (!api.storage || !api.storage.local) return;
+    /* Write only the post-merge map; if the load is still in
+     * flight, queue the write behind it (latest map wins). */
+    loadShopTaint().then(function (ok) {
+      if (!ok) return;
+      try {
+        var setP = api.storage.local.set({ baShopTaint: shopTaint });
+        if (setP && setP.catch) setP.catch(function () {});
+      } catch (e) {}
+    });
+  }
+  function rememberShopTaint() {
+    var key = Logic.shopTaintKey(location.href);
+    if (!key) return;
+    shopTaint = Logic.pruneShopTaint(shopTaint, Date.now());
+    if (shopTaint[key] && Date.now() - shopTaint[key] < 60000) return;
+    shopTaint[key] = Date.now();
+    persistShopTaint();
+  }
+
   /* Password-ness memory: once an element is seen as
    * type=password (or password autocomplete), it stays
    * password-like even after a show-password toggle flips it
@@ -1727,12 +1816,43 @@
     }
     info.secret = Logic.isSecretElement(info);
     info.sensitiveValue = Logic.isSensitiveValueElement(info);
+    info.shopFilled = !!(el.getAttribute && el.getAttribute('data-ba-shop-filled'));
+    if (info.shopFilled) { info.selected = false; info.checked = false; }
+    /* Boolean-only value presence (never the value): the safety
+     * scan nulls raw values, and customer detection still needs
+     * to know a personal field beyond the ref cap is filled.
+     * Choice fields count only when checked; a select counts
+     * only on a non-placeholder chosen option. */
+    info.hasValue = (function () {
+      try {
+        var t = (el.type || '').toLowerCase();
+        if (t === 'checkbox' || t === 'radio' ||
+            info.role === 'checkbox' || info.role === 'radio' ||
+            info.role === 'switch') return info.checked === true;
+        if (tag === 'select') {
+          var sel = el.selectedOptions && el.selectedOptions[0];
+          var txt = sel ? String(sel.text || sel.value || '').trim() : '';
+          return txt !== '' &&
+            !/^\s*(select|choose|please select|বেছে নিন|--)/i.test(txt);
+        }
+        if (tag === 'input' || tag === 'textarea') {
+          return String(el.value || '').trim() !== '';
+        }
+        if (el.isContentEditable) {
+          return String(el.innerText || '').trim() !== '';
+        }
+      } catch (e) {}
+      return false;
+    })();
     if (!light && tag === 'select' && el.options) {
       info.options = Array.prototype.slice.call(el.options, 0, 20).map(function (o) {
         /* valueHash (never the value) so an option-value change
-         * with identical text still changes the fingerprint. */
+         * with identical text still changes the fingerprint.
+         * Shop-filled select: the chosen option IS customer data
+         * (district/gender/religion...), so selected is stripped. */
         return { label: Logic.cleanText(o.text || o.value || '', 60),
-          selected: !!o.selected, valueHash: Logic.hashString(o.value || '') };
+          selected: !!o.selected && !info.shopFilled,
+          valueHash: Logic.hashString(o.value || '') };
       });
       /* optionsHash covers ALL options (incremental hash, values
        * only as hashes), not just the 20 shown: an option past
@@ -1747,7 +1867,7 @@
       info.optionsHash = optionsHash;
       info.optionsCount = el.options.length;
     }
-    if (info.secret || info.sensitiveValue || info.type === 'file' || (el.getAttribute && el.getAttribute('data-ba-shop-filled'))) info.value = null; /* shop-filled customer values never reach model */
+    if (info.secret || info.sensitiveValue || info.type === 'file' || info.shopFilled) info.value = null; /* shop-filled customer values never reach model */
     else if (tag === 'input' || tag === 'textarea' || tag === 'select') info.value = el.value || '';
     else if (el.isContentEditable) info.value = Logic.cleanText(el.innerText || '', 40);
     info.fingerprint = Logic.fingerprint(info);
@@ -1830,10 +1950,36 @@
       passwordLike: rememberPasswordLike(el),
       contextText: Logic.cleanText(legend ? (legend.innerText || '') : '', 1000),
       formContext: formContextOf(el),
+      /* Checked state + boolean-only value presence so a checked
+       * gender/religion radio or a filled phone field inside a
+       * shadow root / same-origin iframe still trips customer
+       * detection; the raw value itself never leaves. */
+      checked: !!(el.checked ||
+        (el.getAttribute && el.getAttribute('aria-checked') === 'true')),
+      hasValue: (function () {
+        try {
+          var t = (el.type || '').toLowerCase();
+          if (t === 'checkbox' || t === 'radio') return !!el.checked;
+          if (tag === 'select') {
+            var sel = el.selectedOptions && el.selectedOptions[0];
+            var txt = sel ? String(sel.text || sel.value || '').trim() : '';
+            return txt !== '' &&
+              !/^\s*(select|choose|please select|বেছে নিন|--)/i.test(txt);
+          }
+          if (tag === 'input' || tag === 'textarea') {
+            return String(el.value || '').trim() !== '';
+          }
+          if (el.isContentEditable) {
+            return String(el.innerText || '').trim() !== '';
+          }
+        } catch (e) {}
+        return false;
+      })(),
       value: null
     };
     info.secret = Logic.isSecretElement(info);
     info.sensitiveValue = Logic.isSensitiveValueElement(info);
+    info.shopFilled = !!(el.getAttribute && el.getAttribute('data-ba-shop-filled'));
     info.fingerprint = Logic.fingerprint(info);
     return info;
   }
@@ -1897,7 +2043,8 @@
       try {
         var fields = root.querySelectorAll(
           'input, textarea, select, [role="textbox"], [role="searchbox"],' +
-          '[role="checkbox"], [contenteditable="true"], [contenteditable=""],' +
+          '[role="checkbox"], [role="radio"], [role="switch"],' +
+          '[contenteditable="true"], [contenteditable=""],' +
           '[contenteditable="plaintext-only"]');
         for (var f = 0; f < fields.length && f < 500; f++) {
           if (fields[f].type === 'hidden') continue;
@@ -2045,7 +2192,7 @@
     return Logic.cleanText(parts.join(' '), maxLen);
   }
 
-  function takeSnapshot() {
+  function takeSnapshot(taintUnknown) {
     state.snapshotId += 1;
     var snapshotId = state.snapshotId;
     state.refs = new Map();
@@ -2143,6 +2290,7 @@
     var safetyTruncated = false;
     var fields = document.querySelectorAll(
       'input, textarea, select, [role="textbox"], [role="searchbox"], [role="checkbox"],' +
+      '[role="radio"], [role="switch"],' +
       '[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]');
     var scanStart = Date.now();
     for (var f = 0; f < fields.length; f++) {
@@ -2215,14 +2363,25 @@
       return out;
     };
 
+    /* taintUnknown: the stored taint map could not be loaded in
+     * time — fail closed for this snapshot rather than risk
+     * excerpt/values from a shop-filled page. */
+    var customerDataPage = !!taintUnknown ||
+      Logic.isShopTainted(shopTaint, location.href, Date.now()) ||
+      Logic.detectCustomerDataPage(elements.concat(safetyElements));
+    if (elements.concat(safetyElements).some(function (e) { return e.shopFilled; })) {
+      customerDataPage = true;
+      rememberShopTaint();
+    }
     showBadges(elements);
     var ps = pageState();
     return {
+      customerDataPage: customerDataPage,
       snapshotId: snapshotId,
       url: location.href,
       title: document.title || '',
       dialog: !!dialog,
-      outline: collectA11yOutline(),
+      outline: customerDataPage ? [] : collectA11yOutline(),
       elements: elements,
       safetyElements: safetyElements,
       safetyTruncated: safetyTruncated,
@@ -2234,7 +2393,9 @@
       textHash: ps.textHash,
       snapshotTruncated: snapshotTruncated,
       iframes: iframes,
-      excerpt: excerpt,
+      /* Page summary withheld at the source on customer pages:
+       * excerpt text would repeat the filled name/address/NID. */
+      excerpt: customerDataPage ? '' : excerpt,
       omitted: omitted
     };
   }
@@ -2971,9 +3132,16 @@
         showBadgesEnabled = msg.showBadges;
         if (!showBadgesEnabled) hideBadges();
       }
-      try { sendResponse({ ok: true, snapshot: takeSnapshot() }); }
-      catch (err) { sendResponse({ ok: false, error: String(err && err.message || err) }); }
-      return;
+      /* Wait (bounded) for the stored shop taint before deciding
+       * customerDataPage; unknown taint fails closed. */
+      awaitShopTaint(2000).then(function (taintKnown) {
+        try {
+          sendResponse({ ok: true, snapshot: takeSnapshot(!taintKnown) });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err && err.message || err) });
+        }
+      });
+      return true; /* async sendResponse */
     }
     if (msg.type === 'wait-settle') {
       var settleMax = Math.max(150, Math.min(5000, Number(msg.timeoutMs) || 1200));

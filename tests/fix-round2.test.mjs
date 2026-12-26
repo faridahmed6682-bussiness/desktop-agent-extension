@@ -264,7 +264,7 @@ test('android manifest: panel-as-tab (no popup), no sidePanel, guarded calls, CI
   assert.deepEqual(m.permissions, ['tabs', 'scripting', 'storage', 'alarms']);
   assert.deepEqual(m.host_permissions, ['<all_urls>']);
   assert.match(background, /api\.sidePanel && typeof api\.sidePanel\.open === 'function'/);
-  assert.match(ci, /browser-agent-extension-android-lemur-v1\.0\./);
+  assert.match(ci, /desktop-agent-extension-android-lemur-v1\.0\./);
   assert.match(ci, /SHA256SUMS\.txt/);
   const readme = read('README.md');
   for (const w of ['Lemur', 'Quetta', 'Kiwi', 'Developer mode', 'phone proof owed']) {

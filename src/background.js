@@ -483,9 +483,10 @@ if (typeof globalThis !== 'undefined') {
           var dc = perms && Array.isArray(perms.data_collection)
             ? perms.data_collection : null;
           if (!dc) { sendResponse({ ok: !isFirefox }); return; }
+          /* personallyIdentifyingInfo is required (shop/scan/photo);
+           * optional voice consent = personalCommunications only. */
           sendResponse({ ok:
-            dc.indexOf('personalCommunications') !== -1 &&
-            dc.indexOf('personallyIdentifyingInfo') !== -1 });
+            dc.indexOf('personalCommunications') !== -1 });
         }).catch(function () { sendResponse({ ok: false }); });
         return true;
       }

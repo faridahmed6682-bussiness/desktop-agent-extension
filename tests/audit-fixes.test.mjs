@@ -230,8 +230,8 @@ test('CI: read-only default, release job, no clobber, secret gate, names', () =>
   assert.ok(ci.indexOf('Secret-pattern gate (before tests)') < ci.indexOf('- name: Unit tests'),
     'secret gate runs before tests');
   assert.match(ci, /gsk_\[A-Za-z0-9\]\{20,\}/, 'Groq key shape in gate');
-  assert.match(ci, /browser-agent-extension-chrome-v1\.0\./);
-  assert.match(ci, /browser-agent-extension-firefox-unsigned-v1\.0\./);
+  assert.match(ci, /desktop-agent-extension-chrome-v1\.0\./);
+  assert.match(ci, /desktop-agent-extension-firefox-unsigned-v1\.0\./);
   /* Node 20 --test cannot expand a quoted glob; bash must expand it. */
   assert.ok(ci.includes('node --test tests/*.test.mjs'), 'shell-expanded test glob');
   assert.ok(!ci.includes("node --test 'tests/"), 'no quoted test glob (Node 20)');

@@ -54,7 +54,7 @@ test('formatCompactA11ySnapshot produces shorter @eN A11y tree with redactions',
 
 test('content.js collectA11yOutline and panel compactA11y wiring', () => {
   assert.match(contentJs, /var collectA11yOutline = function \(\)/);
-  assert.match(contentJs, /outline: collectA11yOutline\(\)/);
+  assert.match(contentJs, /outline: customerDataPage \? \[\] : collectA11yOutline\(\)/);
   assert.match(panelHtml, /id="compactA11y" type="checkbox" checked/);
   assert.match(panelJs, /compactA11y: true,/);
   assert.match(panelJs, /compact: !!state\.compactA11y/);

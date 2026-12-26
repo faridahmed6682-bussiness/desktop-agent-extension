@@ -313,7 +313,7 @@ bulk Gemini চাবিগুলোই ব্যবহার করে: এক�
 ### Android — Lemur Browser (প্রথম পছন্দ, ফোনে প্রমাণ বাকি)
 
 1. Play Store থেকে **Lemur Browser** ইনস্টল করুন।
-2. Release থেকে `browser-agent-extension-android-lemur-v1.0.<run>.crx`
+2. Release থেকে `desktop-agent-extension-android-lemur-v1.0.<run>.crx`
    (packed .crx) অথবা একই নামের `.zip` Downloads-এ নামান (unzip নয়)।
 3. Lemur → **▦ Extensions** → **Developer mode ON** → **+** →
    **from .crx** (বা zip হলে **from .zip**) → ফাইল বেছে **Add**।
@@ -341,7 +341,7 @@ Firefox Android signed XPI পথ পাশাপাশি আছে (নিচ�
 দুটি পথ — যেকোনো একটি:
 
 - **Release zip থেকে:** Release থেকে
-  `browser-agent-extension-chrome-v1.0.<run>.zip` নামান, unzip করুন
+  `desktop-agent-extension-chrome-v1.0.<run>.zip` নামান, unzip করুন
   (ভেতরে `manifest.json` থাকবে), তারপর সেই খোলা ফোল্ডারটি Load unpacked
   করুন। zip ফাইলটা সরাসরি Load unpacked করা যায় না।
 - **সোর্স থেকে:** `node build.mjs` চালান, তারপর `dist/chrome` ফোল্ডারটি
@@ -366,14 +366,15 @@ signed XPI** লাগবেই। unsigned ফাইল স্থায়ী�
 2. প্রতিটি signed বিল্ডে **version বাড়াতে হবে** (একই version আবার সাইন
    হবে না)। manifest-এ `gecko_android` আর data collection
    (required: `websiteContent`, `browsingActivity`, `websiteActivity`,
-   `searchTerms`, `authenticationInfo`; ভয়েসের জন্য optional:
-   `personalCommunications`, `personallyIdentifyingInfo`) ঘোষণা করা
+   `searchTerms`, `authenticationInfo`, `personallyIdentifyingInfo`
+   — দোকানের কাস্টমার/স্ক্যান/ছবির জন্য; ভয়েসের জন্য optional:
+   `personalCommunications`) ঘোষণা করা
    আছে — এজেন্ট পেজের লেখা, আপনার নির্দেশ/খোঁজা শব্দ আর ধাপের
    ইতিহাস মডেলের কাছে পাঠায় বলেই এটা "none" নয়। ভয়েসের optional
    অনুমতি runtime gate দিয়ে যাচাই হয় (প্যানেল মাইক/Live/mini মাইক;
    অনুমতি না থাকলে ভয়েস চালু হয় না); বিস্তারিত
    [privacy policy](docs/privacy-policy.md) §৩-তে। Release-এর
-   `browser-agent-extension-firefox-unsigned-v1.0.<run>.zip` হলো
+   `desktop-agent-extension-firefox-unsigned-v1.0.<run>.zip` হলো
    **unsigned** AMO-জমার প্যাকেজ — সরাসরি ইনস্টল হবে না।
 3. signed `.xpi` GitHub Release-এ রাখুন, ফোনে সেটা ডাউনলোড করুন।
 4. ফোনে Firefox খুলুন → **⋮ → Settings → About Firefox** → Firefox লোগোতে
@@ -415,11 +416,11 @@ upload-artifact/download-artifact) log tee করা যায় না বল�
 `main`-এ push হলে আলাদা release job
 `v1.0.<run_number>` Release তৈরি করে। একটাই version গল্প: tag
 `v1.0.<run>`, manifest version `1.0.<run>`, asset
-`browser-agent-extension-chrome-v1.0.<run>.zip`,
-`browser-agent-extension-firefox-unsigned-v1.0.<run>.zip` (unsigned,
+`desktop-agent-extension-chrome-v1.0.<run>.zip`,
+`desktop-agent-extension-firefox-unsigned-v1.0.<run>.zip` (unsigned,
 AMO-তে সাইন করাতে হবে),
-`browser-agent-extension-android-lemur-v1.0.<run>.zip`,
-`browser-agent-extension-android-lemur-v1.0.<run>.crx` (packed, Lemur
+`desktop-agent-extension-android-lemur-v1.0.<run>.zip`,
+`desktop-agent-extension-android-lemur-v1.0.<run>.crx` (packed, Lemur
 import-এর জন্য; ephemeral সাইনিং চাবি — প্রতিবার ID বদলায়) ও
 `SHA256SUMS.txt` (সব asset-এর checksum)। Version: `1.0.<run>` —
 patch অংশটাই CI run number (semver-ধাঁচের, প্রতিটি রিলিজে বাড়ে)। একই Release আবার তৈরি/overwrite করা হয় না —
@@ -457,7 +458,7 @@ stale-ref যাচাই, লেন/চাবি failover, লোকাল ক�
 কোড নতুন করে লেখা, তাই তাদের লাইসেন্সের শর্ত এই কোডে প্রযোজ্য নয়।
 এই প্রজেক্টের লাইসেন্স MIT (`LICENSE` দেখুন)।
 
-গোপনীয়তা নীতি: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+গোপনীয়তা নীতি: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 ## কোন ধারণা v1-এ আছে, কোনটা পরে
 

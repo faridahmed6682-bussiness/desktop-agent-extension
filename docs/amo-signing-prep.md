@@ -1,6 +1,6 @@
 # AMO Signing প্রস্তুতি — Unlisted (Self-distributed) XPI
 
-> ডেভেলপার: faridahmed6682-bussiness · Gecko ID: `agent@farid.browseragent` · Firefox desktop ন্যূনতম 140.0, Firefox Android ন্যূনতম 142.0। লক্ষ্য: Mozilla Add-ons (AMO) থেকে **unlisted** হিসেবে সাইন করিয়ে signed `.xpi` নেওয়া, যাতে Firefox Android (Galaxy A07) ও Firefox desktop-এ স্থায়ীভাবে ইনস্টল করা যায়। এটি সম্পূর্ণ **ফ্রি** — কোনো কার্ড/পেমেন্ট লাগে না।
+> ডেভেলপার: faridahmed6682-bussiness · Gecko ID: `desktop@farid.browseragent` · Firefox desktop ন্যূনতম 140.0, Firefox Android ন্যূনতম 142.0। লক্ষ্য: Mozilla Add-ons (AMO) থেকে **unlisted** হিসেবে সাইন করিয়ে signed `.xpi` নেওয়া, যাতে Firefox Android (Galaxy A07) ও Firefox desktop-এ স্থায়ীভাবে ইনস্টল করা যায়। এটি সম্পূর্ণ **ফ্রি** — কোনো কার্ড/পেমেন্ট লাগে না।
 
 ## ১. ধারণাটা সহজভাবে
 
@@ -28,7 +28,7 @@
 ```json
 "browser_specific_settings": {
   "gecko": {
-    "id": "agent@farid.browseragent",
+    "id": "desktop@farid.browseragent",
     "strict_min_version": "140.0"
   },
   "gecko_android": {
@@ -48,11 +48,12 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 ```json
 "browser_specific_settings": {
   "gecko": {
-    "id": "agent@farid.browseragent",
+    "id": "desktop@farid.browseragent",
       "data_collection_permissions": {
         "required": ["websiteContent", "browsingActivity", "websiteActivity",
-                     "searchTerms", "authenticationInfo"],
-        "optional": ["personalCommunications", "personallyIdentifyingInfo"]
+                     "searchTerms", "authenticationInfo",
+                     "personallyIdentifyingInfo"],
+        "optional": ["personalCommunications"]
       }
   }
 }
@@ -63,7 +64,7 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 - কোনো ডেটাই সংগ্রহ না হলে `required: ["none"]` দিতে হয় — আমাদের ক্ষেত্রে প্রযোজ্য নয়, কারণ পেজের লেখা প্রোভাইডারের কাছে যায়।
 - সঠিক সিনট্যাক্স/ক্যাটাগরির তালিকা জমা দেওয়ার সময় AMO-র ডকুমেন্টেশন থেকে যাচাই করে নিন — নিয়ম হালনাগাদ হতে পারে।
 
-**ভয়েসের ক্যাটাগরি:** উপরের পাঁচটি `required`, আর ভয়েসের `personalCommunications` + `personallyIdentifyingInfo` এখন `build.mjs`-এর manifest-এ **`optional`** হিসেবে ঘোষিত (ভয়েস ঐচ্ছিক — লিখে সব কাজ চলে, মাইক শুধু চাপে চালু)। Runtime gate-ও কোডে আছে: প্যানেলের মাইক/Live শুরুর আগে `permissions.getAll()` যাচাই + প্রয়োজনে `permissions.request({ data_collection: [...] })`, mini overlay-র মাইকের আগেও background দিয়ে একই যাচাই; অনুমতি না থাকলে/যাচাই ব্যর্থ হলে ভয়েস চালু হয় না (fail-closed)। ব্যবহারকারী `about:addons`-এর *Permissions and data* থেকে বন্ধও করতে পারবেন।
+**ক্যাটাগরি:** উপরের ছয়টি `required` — `personallyIdentifyingInfo` দোকানের কাস্টমার প্রোফাইল/ফোন-স্ক্যান কাগজ/কাস্টমারের ছবির জন্য (ফর্মের লক্ষ্য সাইট, স্ক্যান সার্ভার, অনুমতি-সাপেক্ষে বাইরের ছবি-সাইট)। ভয়েসের `personalCommunications` এখন `build.mjs`-এর manifest-এ **`optional`** হিসেবে ঘোষিত (ভয়েস ঐচ্ছিক — লিখে সব কাজ চলে, মাইক শুধু চাপে চালু)। Runtime gate-ও কোডে আছে: প্যানেলের মাইক/Live শুরুর আগে `permissions.getAll()` যাচাই + প্রয়োজনে `permissions.request({ data_collection: [...] })`, mini overlay-র মাইকের আগেও background দিয়ে একই যাচাই; অনুমতি না থাকলে/যাচাই ব্যর্থ হলে ভয়েস চালু হয় না (fail-closed)। ব্যবহারকারী `about:addons`-এর *Permissions and data* থেকে বন্ধও করতে পারবেন।
 
 ### (গ) Version — প্রতিটি signed বিল্ডে বাড়াতে হবে
 
@@ -79,7 +80,7 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 
 ## ৪. Unlisted জমা দেওয়ার ধাপ
 
-1. GitHub Release থেকে **হুবহু প্রকাশিত** `browser-agent-extension-firefox-unsigned-v1.0.<run>.zip` ফাইলটি ডাউনলোড করুন — নিজে আবার build/ZIP করবেন না, প্রকাশিত ফাইলটাই সাইন করাতে হবে (exact published zip)। এর root-এই `manifest.json` আছে; AMO সাইন করে `.xpi` ফেরত দেবে।
+1. GitHub Release থেকে **হুবহু প্রকাশিত** `desktop-agent-extension-firefox-unsigned-v1.0.<run>.zip` ফাইলটি ডাউনলোড করুন — নিজে আবার build/ZIP করবেন না, প্রকাশিত ফাইলটাই সাইন করাতে হবে (exact published zip)। এর root-এই `manifest.json` আছে; AMO সাইন করে `.xpi` ফেরত দেবে।
 2. Developer Hub → **Submit a New Add-on**।
 3. "How will you distribute this add-on?" — **On your own (self-distributed / unlisted)** বেছে নিন। (AMO-র পাবলিক তালিকায় প্রকাশের অপশনটি বেছে নেবেন না।)
 4. ZIP ফাইল আপলোড করুন। AMO স্বয়ংক্রিয় যাচাই (validation) চালাবে — error থাকলে ঠিক করে আবার আপলোড করুন।
@@ -87,7 +88,7 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 6. Reviewer-এর জন্য নোট: `docs/reviewer-notes.md`-এর লেখাটা হুবহু বসান
    (কেন `<all_urls>`, ডেটা কোথায় যায়, কীভাবে পরীক্ষা করবেন)। নিজের
    key reviewer-কে দেবেন না — reviewer নিজের key বসিয়ে পরীক্ষা করবেন।
-   Privacy policy URL হিসেবে দিন: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+   Privacy policy URL হিসেবে দিন: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 7. জমা সম্পন্ন হলে validation/review শেষে **signed `.xpi`** ডাউনলোডের লিংক পাবেন (Developer Hub → আপনার add-on → Versions)। সেটিই ফোনে ইনস্টল করার ফাইল।
 
 ## ৫. Source submission — আমাদের অবস্থান
@@ -107,11 +108,11 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 ## ৭. চেকলিস্ট (প্রতিটি রিলিজের আগে)
 
 - [ ] `version` আগের signed সংস্করণের চেয়ে বেশি
-- [ ] `gecko.id` অপরিবর্তিত (`agent@farid.browseragent`)
+- [ ] `gecko.id` অপরিবর্তিত (`desktop@farid.browseragent`)
 - [ ] `gecko_android` ঘোষণা আছে (desktop `140.0` / Android `142.0`)
-- [ ] `data_collection_permissions` required = `websiteContent` + `browsingActivity` + `websiteActivity` + `searchTerms` + `authenticationInfo`, optional = `personalCommunications` + `personallyIdentifyingInfo`, privacy policy-র সঙ্গে মিলিয়ে
-- [ ] **ভয়েসের ঘোষণা + gate যাচাই** — `personalCommunications` + `personallyIdentifyingInfo` `optional`-এ আছে এবং runtime `permissions.request`/`getAll` gate (প্যানেল মাইক/Live/mini মাইক, fail-closed) কাজ করছে (উপরে §৩খ দেখুন)
-- [ ] Privacy policy URL: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+- [ ] `data_collection_permissions` required = `websiteContent` + `browsingActivity` + `websiteActivity` + `searchTerms` + `authenticationInfo` + `personallyIdentifyingInfo` (দোকান/স্ক্যান/ছবি), optional = `personalCommunications` (ভয়েস), privacy policy-র সঙ্গে মিলিয়ে
+- [ ] **ভয়েসের ঘোষণা + gate যাচাই** — `personalCommunications` `optional`-এ আছে এবং runtime `permissions.request`/`getAll` gate (প্যানেল মাইক/Live/mini মাইক, fail-closed) কাজ করছে (উপরে §৩খ দেখুন)
+- [ ] Privacy policy URL: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 - [ ] Reviewer নোট `docs/reviewer-notes.md` থেকে হুবহু; source ZIP + build নির্দেশনা হাতের কাছে
 - [ ] ZIP-এর root-এ `manifest.json`; কোনো key/.env/গোপন ফাইল নেই
 - [ ] Firefox desktop-এ temporary add-on হিসেবে পরীক্ষা করা হয়েছে

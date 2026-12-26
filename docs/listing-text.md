@@ -1,8 +1,8 @@
-# Listing Text — Browser Agent (Repo ও AMO-র জন্য লেখা)
+# Listing Text — Desktop Browser Agent (Repo ও AMO-র জন্য লেখা)
 
 > **এই ফাইলটাই listing লেখার একমাত্র উৎস (single source)।** Repo setup
 > checklist ও AMO জমা এখান থেকে হুবহু নেবে — অন্য কোথাও আলাদা সংস্করণ
-> রাখা যাবে না। নাম সব জায়গায় **Browser Agent**।
+> রাখা যাবে না। নাম সব জায়গায় **Desktop Browser Agent**।
 
 ---
 
@@ -37,7 +37,7 @@ chrome-extension, webextension, manifest-v3, browser-agent, web-automation
 
 ### English
 
-**Browser Agent** turns your browser into an agent you can instruct in plain words. Open any page, tell it what to do, and it reads the page, plans the steps, and clicks, types, and navigates for you — powered by the AI model provider **you** choose, with **your own API key**.
+**Desktop Browser Agent** turns your browser into an agent you can instruct in plain words. Open any page, tell it what to do, and it reads the page, plans the steps, and clicks, types, and navigates for you — powered by the AI model provider **you** choose, with **your own API key**.
 
 **Why it is different**
 - **Your provider, your API key:** bring your own API key for the model provider you trust — one, or many at once (bulk paste per provider, masked count + last-4, test-all, rotation on 429/401). Nothing is locked to one vendor.
@@ -52,13 +52,13 @@ chrome-extension, webextension, manifest-v3, browser-agent, web-automation
 2. Choose your model provider and paste your own API key — or many at once, one per line (stored on your device in `storage.local`, sent only to that provider). For Gemini Live voice, paste your Gemini keys (bulk, one per line) into the Gemini lane and save.
 3. Open a page, describe the task — type it, or tap the mic / **🔴 Live বলুন** and allow microphone permission the first time — and watch it work step by step; you can stop it at any time.
 
-**Data use, plainly:** when you run a task, the visible text and element labels of the pinned tab's page, non-secret field values, link hrefs (query/fragment stripped), its URL (query/fragment stripped)/title, your instruction, and the step history including typed text are sent only to the provider you chose. Voice only starts when you tap the mic/Live button and allow microphone permission: Gemini Live streams microphone audio to Google's Gemini service, and Web Speech (`bn-BD`) audio may go to your browser vendor's speech service; the transcript then acts as your instruction. Declared data collection: `websiteContent`, `browsingActivity`, `websiteActivity`, `searchTerms`, `authenticationInfo` (required), plus `personalCommunications` and `personallyIdentifyingInfo` (optional, voice only, runtime consent gate before any mic starts). No tracking, no ads, no data sale. Privacy policy: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+**Data use, plainly:** when you run a task, the visible text and element labels of the pinned tab's page, non-secret field values, link hrefs (query/fragment stripped), its URL (query/fragment stripped)/title, your instruction, and the step history including typed text are sent only to the provider you chose. Voice only starts when you tap the mic/Live button and allow microphone permission: Gemini Live streams microphone audio to Google's Gemini service, and Web Speech (`bn-BD`) audio may go to your browser vendor's speech service; the transcript then acts as your instruction. Declared data collection: `websiteContent`, `browsingActivity`, `websiteActivity`, `searchTerms`, `authenticationInfo`, `personallyIdentifyingInfo` (required — desktop shop customer profiles, phone-scan documents and customer photos; customer data is blocked from model page summaries and screenshots, and only goes to the application site you fill, the scan server, or photo sites you consent to), plus `personalCommunications` (optional, voice only, runtime consent gate before any mic starts). No tracking, no ads, no data sale. Privacy policy: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 > Maintainer note (not listing copy): the declared list above matches the current manifest (`build.mjs`): five required categories plus the two voice categories as `optional`, enforced by the runtime consent gate (see `docs/privacy-policy.md` §3).
 
 ### বাংলা
 
-**Browser Agent** আপনার ব্রাউজারকে এমন এক এজেন্টে পরিণত করে, যাকে সহজ কথায় নির্দেশ দেওয়া যায়। যেকোনো পেজ খুলে কী করতে হবে বলুন — এটি পেজ পড়ে, ধাপগুলো সাজিয়ে, আপনার হয়ে ক্লিক, টাইপ ও নেভিগেশনের কাজ করে দেয়। শক্তি আসে **আপনার নিজের বেছে নেওয়া** AI মডেল প্রোভাইডার ও **আপনার নিজের API key** থেকে।
+**Desktop Browser Agent** আপনার ব্রাউজারকে এমন এক এজেন্টে পরিণত করে, যাকে সহজ কথায় নির্দেশ দেওয়া যায়। যেকোনো পেজ খুলে কী করতে হবে বলুন — এটি পেজ পড়ে, ধাপগুলো সাজিয়ে, আপনার হয়ে ক্লিক, টাইপ ও নেভিগেশনের কাজ করে দেয়। শক্তি আসে **আপনার নিজের বেছে নেওয়া** AI মডেল প্রোভাইডার ও **আপনার নিজের API key** থেকে।
 
 **কেন এটি আলাদা**
 - **আপনার প্রোভাইডার, আপনার API key:** যেই প্রোভাইডারকে বিশ্বাস করেন তার API key বসান — একটি, বা একসাথে অনেকগুলো (bulk: প্রতি প্রোভাইডারে একসাথে বসানো, শুধু সংখ্যা + শেষ ৪ অক্ষর দেখা, সব পরীক্ষা, 429/401-এ পরের API key)। কোনো এক বিক্রেতার কাছে আটকে থাকতে হয় না।
@@ -73,7 +73,7 @@ chrome-extension, webextension, manifest-v3, browser-agent, web-automation
 2. মডেল প্রোভাইডার বেছে নিজের API key বসান — চাইলে একসাথে অনেকগুলো, প্রতি লাইনে একটি (ডিভাইসের `storage.local`-এ সংরক্ষিত, যায় শুধু ওই প্রোভাইডারের কাছে)। Gemini Live ভয়েসের জন্য Gemini লেনে নিজের Gemini চাবিগুলো (bulk, প্রতি লাইনে একটি) বসিয়ে সেভ করুন।
 3. পেজ খুলে কাজের কথা লিখুন — অথবা মাইক / **🔴 Live বলুন** চেপে প্রথমবার মাইকের অনুমতি দিন — ধাপে ধাপে কাজ হতে দেখুন, যেকোনো সময় থামাতে পারবেন।
 
-**ডেটা ব্যবহার, পরিষ্কারভাবে:** কাজ চালালে নির্দিষ্ট ট্যাবের পেজের দৃশ্যমান লেখা ও উপাদানের লেবেল, গোপন নয় এমন ঘরের মান, লিংকের ঠিকানা (query/fragment বাদে), পেজের URL (query/fragment বাদে)/শিরোনাম, আপনার নির্দেশ এবং টাইপ করা লেখাসহ ধাপের ইতিহাস শুধু আপনার বেছে নেওয়া প্রোভাইডারের কাছেই যায়। ভয়েস চালু হয় শুধু মাইক/Live বোতামে চাপ দিয়ে মাইকের অনুমতি দিলে: Gemini Live-এ মাইকের শব্দ Google-এর Gemini সার্ভারে যায়, আর Web Speech (`bn-BD`)-এর শব্দ ব্রাউজার নির্মাতার speech service-এ যেতে পারে; শোনা কথার লেখাটাই তারপর আপনার নির্দেশ হিসেবে কাজ করে। ঘোষিত ডেটা সংগ্রহ: `websiteContent`, `browsingActivity`, `websiteActivity`, `searchTerms`, `authenticationInfo`। ট্র্যাকিং নেই, বিজ্ঞাপন নেই, ডেটা বিক্রি নেই। গোপনীয়তা নীতি: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+**ডেটা ব্যবহার, পরিষ্কারভাবে:** কাজ চালালে নির্দিষ্ট ট্যাবের পেজের দৃশ্যমান লেখা ও উপাদানের লেবেল, গোপন নয় এমন ঘরের মান, লিংকের ঠিকানা (query/fragment বাদে), পেজের URL (query/fragment বাদে)/শিরোনাম, আপনার নির্দেশ এবং টাইপ করা লেখাসহ ধাপের ইতিহাস শুধু আপনার বেছে নেওয়া প্রোভাইডারের কাছেই যায়। ভয়েস চালু হয় শুধু মাইক/Live বোতামে চাপ দিয়ে মাইকের অনুমতি দিলে: Gemini Live-এ মাইকের শব্দ Google-এর Gemini সার্ভারে যায়, আর Web Speech (`bn-BD`)-এর শব্দ ব্রাউজার নির্মাতার speech service-এ যেতে পারে; শোনা কথার লেখাটাই তারপর আপনার নির্দেশ হিসেবে কাজ করে। ঘোষিত ডেটা সংগ্রহ: `websiteContent`, `browsingActivity`, `websiteActivity`, `searchTerms`, `authenticationInfo`, `personallyIdentifyingInfo` (দোকানের কাস্টমার/স্ক্যান/ছবি; কাস্টমারের তথ্য মডেলের পেজ-সারসংক্ষেপ ও স্ক্রিনশট থেকে বন্ধ) এবং ভয়েসের জন্য ঐচ্ছিক `personalCommunications`। ট্র্যাকিং নেই, বিজ্ঞাপন নেই, ডেটা বিক্রি নেই। গোপনীয়তা নীতি: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 ## ৫. সংক্ষিপ্ত ট্যাগলাইন (ঐচ্ছিক, সোশ্যাল/রিলিজ নোটের জন্য)
 
@@ -82,6 +82,6 @@ chrome-extension, webextension, manifest-v3, browser-agent, web-automation
 
 ---
 
-Developer: faridahmed6682-bussiness · Firefox (Gecko) ID: `agent@farid.browseragent` · Minimum versions: Firefox desktop 140.0, Firefox Android 142.0, Chrome 121. Your API key is stored on your device and sent only to the provider you choose — there is no developer server. Privacy policy: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+Developer: faridahmed6682-bussiness · Firefox (Gecko) ID: `desktop@farid.browseragent` · Minimum versions: Firefox desktop 140.0, Firefox Android 142.0, Chrome 121. Your API key is stored on your device and sent only to the provider you choose — there is no developer server. Privacy policy: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 > **Optional server login:** entering a pairing code in Settings connects only to `https://website-builder-agent-1vp3.onrender.com` (free lane + coding/website modes); instructions/page snapshots then go to that server. Without pairing, data goes only to your chosen provider as before. Your own API keys are never sent to that server. Default confirmation policy is now **standard**.

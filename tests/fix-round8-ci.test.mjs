@@ -50,10 +50,10 @@ test('CI: version story and release assets verified before publish', () => {
   assert.ok(ci.includes("const want='1.0.${{ github.run_number }}'"),
     'manifest version asserted against run number');
   for (const asset of [
-    'browser-agent-extension-chrome-v1.0.${{ github.run_number }}.zip',
-    'browser-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip',
-    'browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip',
-    'browser-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx',
+    'desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip',
+    'desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip',
+    'desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip',
+    'desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx',
     'SHA256SUMS.txt']) {
     assert.ok(ci.includes(asset), asset);
   }

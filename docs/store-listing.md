@@ -7,14 +7,15 @@ holds store-specific fields. Real screenshots are later
 
 ## AMO (Firefox, listed or unlisted)
 
-- Name: Browser Agent
+- Name: Desktop Browser Agent
 - Summary: from `docs/listing-text.md` §3 (English + Bengali).
 - Description: `docs/listing-text.md` §4.
 - Categories: Privacy & Security / Other (confirm at submission).
-- Privacy policy: https://github.com/faridahmed6682-bussiness/browser-agent-extension/blob/main/docs/privacy-policy.md
+- Privacy policy: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 - Data collection: websiteContent, browsingActivity, websiteActivity,
-  searchTerms, authenticationInfo (required) + personalCommunications,
-  personallyIdentifyingInfo (optional, voice only) — matches the
+  searchTerms, authenticationInfo, personallyIdentifyingInfo
+  (required; shop customer/scan/photo flows) + personalCommunications
+  (optional, voice only) — matches the
   current manifest (`build.mjs`) and privacy policy. The runtime
   consent gate (`permissions.getAll()` / `permissions.request`)
   runs before panel mic, Gemini Live, and mini-overlay mic, and
@@ -25,11 +26,11 @@ holds store-specific fields. Real screenshots are later
   Live model presets are editable names, availability not
   guaranteed, custom name supported.
 - Reviewer notes: `docs/reviewer-notes.md` verbatim.
-- Package: exact published `browser-agent-extension-firefox-unsigned-*.zip`.
+- Package: exact published `desktop-agent-extension-firefox-unsigned-*.zip`.
 
 ## Chrome Web Store
 
-- Name: Browser Agent — ব্রাউজার এজেন্ট
+- Name: Desktop Browser Agent — ডেস্কটপ ব্রাউজার এজেন্ট
 - Summary (≤132 chars): from `docs/listing-text.md` §3খ verbatim
   (single source — do not maintain a second copy here).
 - Description: adapt `docs/listing-text.md` §4 English; mention side
@@ -51,7 +52,7 @@ holds store-specific fields. Real screenshots are later
   No microphone permission in the manifest (browser prompt gates
   `getUserMedia`/`SpeechRecognition`); sole WebSocket host
   `generativelanguage.googleapis.com`.
-- Package: `browser-agent-extension-chrome-*.zip`.
+- Package: `desktop-agent-extension-chrome-*.zip`.
 
 ## Later (not v1)
 

@@ -1,5 +1,7 @@
 {
-  "name": "Browser Agent Extension",
-  "description": "Bengali-first browser agent extension for Chrome, Firefox and Android browsers.",
-  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "Desktop Browser Agent Extension",
+  "description": "Bengali-first desktop browser agent extension for desktop Chrome, Edge and Firefox, with computer-shop tools.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
