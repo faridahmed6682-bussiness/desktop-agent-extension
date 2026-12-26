@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const Logic = require('../src/logic.js');
 const content = readFileSync(new URL('../src/content.js', import.meta.url), 'utf8');
 
-const click = (label, mode = 'allow') => Logic.confirmationDecision({
+const click = (label, mode = 'allow') => Logic.confirmationDecision({ confirmPolicy: 'standard',
   mode, action: { a: 'click' },
   target: { tag: 'button', type: 'button', label }
 });
@@ -97,12 +97,12 @@ test('destination paths: bid-now/make-bid/start-live/live/start/donation/archive
   ]) {
     assert.equal(Logic.isSensitiveActionPath(p), true, p);
     /* Click + navigate confirm even in Allow mode. */
-    assert.equal(Logic.confirmationDecision({
+    assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
       mode: 'allow', action: { a: 'click' },
       target: { tag: 'a', label: 'Go', href: 'https://x.test' + p },
       origin: 'https://x.test', currentUrl: 'https://x.test/home'
     }).confirm, true, 'click ' + p);
-    assert.equal(Logic.confirmationDecision({
+    assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
       mode: 'allow', origin: 'https://x.test',
       action: { a: 'navigate', url: 'https://x.test' + p }
     }).confirm, true, 'navigate ' + p);
@@ -144,7 +144,7 @@ test('destination query + hidden action carry the same vocab', () => {
     'https://x.test/change-password'
   ]) {
     const el = { label: 'Go', tag: 'span', ancestorHref: href };
-    assert.equal(Logic.confirmationDecision({
+    assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
       mode: 'allow', action: { a: 'click' }, target: el,
       origin: 'https://x.test', currentUrl: 'https://x.test/home'
     }).confirm, true, href);

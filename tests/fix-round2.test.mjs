@@ -97,7 +97,7 @@ test('consequential labels/hrefs/icon-only ids', () => {
 test('click destination gate, navigate sensitive path, js chat submit, strict types', () => {
   const base = { origin: 'https://a.com', currentUrl: 'https://a.com/page', siteModes: {} };
   const click = (target, extra = {}) => Logic.confirmationDecision(
-    { action: { a: 'click', ref: 1 }, target, mode: 'allow', ...base, ...extra });
+    { confirmPolicy: 'standard', action: { a: 'click', ref: 1 }, target, mode: 'allow', ...base, ...extra });
   assert.equal(click({ tag: 'a', label: 'Next', href: 'https://other.com/x' }).reason, 'cross-origin');
   assert.equal(click({ tag: 'a', label: 'Next', href: 'https://blocked.com/x' },
     { siteModes: { 'https://blocked.com': 'block' } }).blocked, 'block-origin');
@@ -110,10 +110,10 @@ test('click destination gate, navigate sensitive path, js chat submit, strict ty
   assert.equal(click({ tag: 'button', type: 'submit', label: 'Go',
     formContext: { action: 'https://other.com/submit' } }).reason, 'get-destructive');
   assert.equal(click({ tag: 'a', label: 'Next', href: '/delete' }).reason, 'sensitive-path');
-  assert.equal(Logic.confirmationDecision({ action: { a: 'navigate', url: 'https://a.com/checkout' },
+  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard', action: { a: 'navigate', url: 'https://a.com/checkout' },
     origin: 'https://a.com', siteModes: {} }).reason, 'sensitive-path');
   const typeSubmit = (target) => Logic.confirmationDecision(
-    { action: { a: 'type', ref: 1, text: 'hi', submit: true }, target, mode: 'ask', ...base });
+    { confirmPolicy: 'standard', action: { a: 'type', ref: 1, text: 'hi', submit: true }, target, mode: 'ask', ...base });
   assert.equal(typeSubmit(inp({ label: 'Message', formContext: { id: 'chat', action: '' } })).confirm, true);
   assert.equal(typeSubmit({ tag: 'input', type: 'search', label: 'Search',
     formContext: { id: 'search', action: '' } }).confirm, false);

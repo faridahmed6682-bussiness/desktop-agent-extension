@@ -11,9 +11,9 @@ const background = read('src/background.js');
 const inp = (o) => ({ tag: 'input', type: 'text', label: 'Enter', ...o });
 const base = { origin: 'https://a.com', currentUrl: 'https://a.com/page', siteModes: {} };
 const click = (target, mode = 'allow') => Logic.confirmationDecision(
-  { action: { a: 'click', ref: 1 }, target, mode, ...base });
+  { confirmPolicy: 'standard', action: { a: 'click', ref: 1 }, target, mode, ...base });
 const typeSubmit = (target, mode = 'allow') => Logic.confirmationDecision(
-  { action: { a: 'type', ref: 1, text: 'x', submit: true }, target, mode, ...base });
+  { confirmPolicy: 'standard', action: { a: 'type', ref: 1, text: 'x', submit: true }, target, mode, ...base });
 
 /* 1. Formaction: gate the ACTUAL destination */
 test('click: own formaction || form action, never default submitter', () => {
@@ -187,7 +187,7 @@ test('sensitive hyphen paths confirm on click and navigate, even Allow', () => {
     assert.equal(click({ tag: 'a', label: 'Next', href: p }).reason,
       'sensitive-path', 'click ' + p);
     assert.equal(Logic.confirmationDecision(
-      { action: { a: 'navigate', url: 'https://a.com' + p },
+      { confirmPolicy: 'standard', action: { a: 'navigate', url: 'https://a.com' + p },
         mode: 'allow', origin: 'https://a.com', siteModes: {} }).reason,
       'sensitive-path', 'navigate ' + p);
     assert.equal(Logic.isCacheableStep({ a: 'navigate', url: 'https://a.com' + p }),

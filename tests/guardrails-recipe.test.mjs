@@ -235,7 +235,7 @@ test('allowed_domains: back/switch/click-current fail closed early', () => {
   assert.equal(Logic.confirmationDecision({
     action: { a: 'fetch_page', url: 'https://evil.com/' },
     allowedDomains: allow }).blocked, 'domain-not-allowed');
-  assert.equal(Logic.confirmationDecision({
+  assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
     action: { a: 'new_tab', url: 'https://evil.com/' },
     allowedDomains: allow }).blocked, 'domain-not-allowed');
   /* Panel wiring: fetch hops, switch/back prefetch, landed check. */

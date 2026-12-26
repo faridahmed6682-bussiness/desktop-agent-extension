@@ -61,7 +61,7 @@ test('destination hidden action + submitter values carry the vocab', () => {
 });
 
 test('destination ancestor link/form: innocent label still confirms in Allow', () => {
-  const click = (target, mode) => Logic.confirmationDecision({
+  const click = (target, mode) => Logic.confirmationDecision({ confirmPolicy: 'standard',
     mode: mode || 'allow', action: { a: 'click' }, target,
     origin: 'https://x.test', currentUrl: 'https://x.test/home'
   });
@@ -112,7 +112,7 @@ test('destination ancestor link/form: innocent label still confirms in Allow', (
     'https://x.test/trash', 'https://x.test/upgrade',
     'https://x.test/end-membership'
   ]) {
-    assert.equal(Logic.confirmationDecision({
+    assert.equal(Logic.confirmationDecision({ confirmPolicy: 'standard',
       mode: 'allow', action: { a: 'navigate', url },
       origin: 'https://x.test'
     }).confirm, true, url);
@@ -124,7 +124,7 @@ test('destination ancestor link/form: innocent label still confirms in Allow', (
 });
 
 test('labels: End subscription / Exit / ট্র্যাশ / আপগ্রেড / রিনিউ confirm', () => {
-  const click = (label, mode) => Logic.confirmationDecision({
+  const click = (label, mode) => Logic.confirmationDecision({ confirmPolicy: 'standard',
     mode, action: { a: 'click' },
     target: { label, tag: 'button', type: 'button' }
   });

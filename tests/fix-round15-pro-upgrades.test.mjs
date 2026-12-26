@@ -8,7 +8,7 @@ const Logic = require('../src/logic.js');
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 test('risk tier: green routine, yellow session-approvable, red never session-approvable', () => {
-  const green = Logic.actionRiskTier({
+  const green = Logic.actionRiskTier({ confirmPolicy: 'standard',
     action: { a: 'click', ref: 1 },
     target: { tag: 'button', type: 'button', label: 'Next page' },
     mode: 'ask',
@@ -19,7 +19,7 @@ test('risk tier: green routine, yellow session-approvable, red never session-app
   assert.equal(green.tier, 'green');
   assert.equal(green.confirm, false);
 
-  const yellow = Logic.actionRiskTier({
+  const yellow = Logic.actionRiskTier({ confirmPolicy: 'standard',
     action: { a: 'click', ref: 2 },
     target: { tag: 'button', label: 'Save draft' },
     mode: 'ask',
@@ -31,7 +31,7 @@ test('risk tier: green routine, yellow session-approvable, red never session-app
   assert.equal(yellow.confirm, true);
   assert.equal(yellow.allowSessionApprove, true);
 
-  const yellowNav = Logic.actionRiskTier({
+  const yellowNav = Logic.actionRiskTier({ confirmPolicy: 'standard',
     action: { a: 'navigate', url: 'https://other.example.org/docs' },
     mode: 'ask',
     origin: 'https://example.com',
@@ -41,7 +41,7 @@ test('risk tier: green routine, yellow session-approvable, red never session-app
   assert.equal(yellowNav.tier, 'yellow');
   assert.equal(yellowNav.allowSessionApprove, true);
 
-  const redPay = Logic.actionRiskTier({
+  const redPay = Logic.actionRiskTier({ confirmPolicy: 'standard',
     action: { a: 'click', ref: 3 },
     target: { tag: 'button', label: 'Pay now' },
     mode: 'allow',
@@ -52,7 +52,7 @@ test('risk tier: green routine, yellow session-approvable, red never session-app
   assert.equal(redPay.tier, 'red');
   assert.equal(redPay.allowSessionApprove, false);
 
-  const redPrivate = Logic.actionRiskTier({
+  const redPrivate = Logic.actionRiskTier({ confirmPolicy: 'standard',
     action: { a: 'navigate', url: 'http://127.0.0.1:8080/admin' },
     mode: 'allow',
     origin: 'https://example.com',

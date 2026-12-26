@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const Logic = require('../src/logic.js');
 const content = readFileSync(new URL('../src/content.js', import.meta.url), 'utf8');
 
-const click = (label, mode = 'allow') => Logic.confirmationDecision({
+const click = (label, mode = 'allow') => Logic.confirmationDecision({ confirmPolicy: 'standard',
   mode, action: { a: 'click' },
   target: { tag: 'button', type: 'button', label }
 });

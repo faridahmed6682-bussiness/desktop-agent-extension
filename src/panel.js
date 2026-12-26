@@ -1429,7 +1429,7 @@ if (typeof globalThis !== 'undefined') {
     showBadges: false,
     fastResearch: true,
     compactA11y: true,
-    confirmPolicy: 'standard',
+    confirmPolicy: 'tab_close_only',
     modeTab: 'browser', serverPairingId: '', codingSessionId: '',
     codingMessages: [], theme: 'auto',
     wakeLock: null,
@@ -2515,13 +2515,35 @@ if (typeof globalThis !== 'undefined') {
       if (a11yEl) a11yEl.checked = state.compactA11y;
     } catch (e) {}
     try {
-      var cpData = await storageGet(['confirmPolicy']);
-      var savedPolicy = cpData && cpData.confirmPolicy;
-      state.confirmPolicy = (savedPolicy === 'delete_only' || savedPolicy === 'delete_payment' || savedPolicy === 'standard')
-        ? savedPolicy : 'standard';
+      /* One-time migration: a stored 'standard' from before the
+       * tab_close_only default cannot be told apart from the old
+       * default, so it becomes tab_close_only once and the flag
+       * is written; re-selecting 'standard' in Settings after
+       * that sticks (see Logic.migrateConfirmPolicy). */
+      var cpData = await storageGet(
+        ['confirmPolicy', 'confirmPolicyMigration']);
+      var cpMigration = Logic.migrateConfirmPolicy(cpData || {});
+      state.confirmPolicy = cpMigration.policy;
+      if (cpMigration.changed) {
+        storageSet({
+          confirmPolicy: state.confirmPolicy,
+          confirmPolicyMigration: cpMigration.migrationVersion
+        }).catch(function () {});
+      }
       var cpEl = $('confirmPolicy');
       if (cpEl) cpEl.value = state.confirmPolicy;
-    } catch (e) {}
+    } catch (e) {
+      /* Storage unreadable: fail SAFE for this session. The
+       * stored policy might be 'standard' (ask on everything),
+       * so never fall back to the permissive tab_close_only
+       * default — use 'standard' until settings can be read,
+       * and show that in the Settings select. Not persisted:
+       * the stored choice is untouched. */
+      state.confirmPolicy = 'standard';
+      var cpElFallback = $('confirmPolicy');
+      if (cpElFallback) cpElFallback.value = state.confirmPolicy;
+      try { log('⛔ অনুমতি নীতি পড়া যায়নি — নিরাপত্তার জন্য এই সেশনে "সব ঝুঁকিপূর্ণ কাজে অনুমতি" (standard) চলবে। সেটিংস আবার খুলে দেখুন।', 'err'); } catch (e2) {}
+    }
     try {
       var gdData = await storageGet(['allowedDomains', 'baRecipes']);
       var storedAllowed = gdData && gdData.allowedDomains;
@@ -5632,10 +5654,12 @@ if (typeof globalThis !== 'undefined') {
         localAction.a === 'navigate' &&
         (!cand.tab || Logic.isRestrictedTabUrl(cand.tab.url)));
       if (cand.tab && cand.source === 'fallback' && !localCreatesTab && state.confirmPolicy === 'standard') {
-        /* A guessed tab needs approval before the agent reads/acts
-         * on it. Only a local navigate that opens a NEW tab (from a
-         * restricted tab) skips this: the guessed tab is untouched
-         * and the destination confirmation below is the gate. */
+        /* Only the opt-in 'standard' policy asks about a guessed
+         * (fallback) work tab; the tab_close_only default (and
+         * delete_*) start without this prompt — the pinned tab is
+         * still shown in the log/panel before work begins. A local
+         * navigate that opens a NEW tab (from a restricted tab)
+         * also skips it: the guessed tab is untouched. */
         var okTab = await confirmCard({
           tier: 'yellow', allowSessionApprove: false,
           origin: Logic.originOf(cand.tab.url),
@@ -6233,6 +6257,11 @@ if (typeof globalThis !== 'undefined') {
           notice = 'ওই ঠিকানা/কাজ অনুমোদিত নয়। অন্য পথ নাও বা ask দাও।';
           continue;
         }
+        /* Approved close-tab identity (origin+path shown on the
+         * card), re-checked at execution: the tab may navigate
+         * while the card is up, and approval for the old page
+         * must not close a different one. */
+        var approvedCloseIdentity = '';
         if (decision.confirm) {
           var tierInfo = Logic.actionRiskTier({
             action: action, target: target, mode: mode,
@@ -6273,12 +6302,39 @@ if (typeof globalThis !== 'undefined') {
               ancestorRaw.map(function (d) {
                 return Logic.redactDestination(d, tab.url);
               }));
+            /* close_tab always asks (every policy, agent-created
+             * tabs too): the card must say WHICH tab — title +
+             * redacted URL when the tab can be read, else its id.
+             * Title/URL go through the same customer/sensitive
+             * redaction as every other card/log surface. */
+            var closeTabLabel = '';
+            if (action.a === 'close_tab') {
+              var closeInfo = await tabOp(api.tabs.get(action.tabId),
+                'tabs.get').catch(function () { return null; });
+              if (stopped()) return;
+              approvedCloseIdentity =
+                Logic.tabCloseIdentity(closeInfo);
+              if (closeInfo && (closeInfo.title || closeInfo.url)) {
+                cardOrigin = Logic.originOf(closeInfo.url || '') ||
+                  cardOrigin;
+                var closeTitle = Logic.redactSensitiveText(
+                  Logic.redactCustomerText(
+                    Logic.cleanText(closeInfo.title || '', 80)));
+                closeTabLabel = 'ট্যাব বন্ধ: ' +
+                  (closeTitle ? '"' + closeTitle + '" ' : '') +
+                  Logic.redactUrl(closeInfo.url || '');
+              } else {
+                closeTabLabel = 'ট্যাব বন্ধ: #' + action.tabId;
+              }
+            }
             var approved = await confirmCard({
               origin: cardOrigin,
-              label: action.a === 'navigate'
-                ? 'অন্য পেজে যাওয়া: ' + Logic.redactUrl(action.url)
-                : (target ? Logic.redactSensitiveText(
-                    Logic.redactCustomerText(target.label || '')) : summary),
+              label: action.a === 'close_tab'
+                ? closeTabLabel
+                : (action.a === 'navigate'
+                  ? 'অন্য পেজে যাওয়া: ' + Logic.redactUrl(action.url)
+                  : (target ? Logic.redactSensitiveText(
+                      Logic.redactCustomerText(target.label || '')) : summary)),
               destination: destRaw ? Logic.redactDestination(destRaw, tab.url) : '',
               destinations: cardDests,
               text: action.a === 'type' && target &&
@@ -6462,6 +6518,18 @@ if (typeof globalThis !== 'undefined') {
             if (!closeTarget || (panelSelfUrl && closeTarget.url && closeTarget.url.indexOf(panelSelfUrl) === 0)) {
               history.push({ summary: summary + ' → প্যানেল/অজানা ট্যাব বন্ধ আটকানো' });
               notice = 'প্যানেল ট্যাব বা অজানা ট্যাব বন্ধ করা যাবে না।';
+              continue;
+            }
+            /* TOCTOU re-check: close only the page the user
+             * approved on the card. If the tab navigated (or its
+             * identity could not be captured) since approval, do
+             * not close — the model may re-propose close_tab and
+             * the user gets a fresh card for the current page. */
+            if (!Logic.closeTabIdentityMatches(
+                approvedCloseIdentity, closeTarget)) {
+              log('⛔ ট্যাবটা অনুমতির পর বদলে গেছে (অন্য পেজে গেছে) — বন্ধ করা হয়নি। বন্ধ করতে হলে আবার অনুমতি লাগবে।', 'err');
+              history.push({ summary: summary + ' → অনুমতির পর ট্যাব বদলে যাওয়ায় বন্ধ আটকানো' });
+              notice = 'ট্যাবটা অনুমতির পর অন্য পেজে চলে গেছে, তাই বন্ধ করা হয়নি। এখনকার পেজটাই বন্ধ করতে চাইলে আবার close_tab প্রস্তাব করো — ব্যবহারকারী নতুন করে অনুমতি দেবেন।';
               continue;
             }
             await tabOp(api.tabs.remove(action.tabId), 'tabs.remove');
@@ -9495,7 +9563,13 @@ if (typeof globalThis !== 'undefined') {
   if (confirmPolicyEl) {
     confirmPolicyEl.addEventListener('change', function () {
       state.confirmPolicy = Logic.normalizeConfirmPolicy(confirmPolicyEl.value);
-      storageSet({ confirmPolicy: state.confirmPolicy }).catch(function () {});
+      /* An explicit choice (incl. re-selecting 'standard' after
+       * the one-time migration) always sticks: write the
+       * migration flag with it so no later load re-migrates. */
+      storageSet({
+        confirmPolicy: state.confirmPolicy,
+        confirmPolicyMigration: Logic.CONFIRM_POLICY_MIGRATION_VERSION
+      }).catch(function () {});
     });
   }
   var allowedDomainsEl = $('allowedDomains');

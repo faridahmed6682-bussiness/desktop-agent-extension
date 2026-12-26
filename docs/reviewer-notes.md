@@ -44,8 +44,16 @@ agents request broad host access. Mitigations:
   (session/local storage, expires). No page data is read or sent
   before Start. The panel shows the pinned tab's origin and title
   before starting, and one tab is pinned per run.
-- Per-site modes: Ask (default, confirmation card on recognised
-  consequential actions), Allow (payment/delete still confirm),
+- Confirmation policy: default `tab_close_only` — routine work
+  (click/type/submit/navigate/fetch/new tab) runs without prompts;
+  only closing a tab asks (agent-created tabs included, card shows
+  title/URL, never session-approvable). New tabs never ask.
+  Stricter `delete_only` / `delete_payment` / `standard` policies
+  are selectable in Settings. Hard blocks stay blocks in every
+  policy: per-site Block, allowed_domains, private/credential
+  fetch/new-tab URLs, secret fields never filled.
+- Per-site modes: Ask (default, follows the confirmation policy),
+  Allow (no prompts except the policy's own gates),
   Block (agent never runs or navigates there).
 - Password/OTP/payment-card fields are detected heuristically
   (type/autocomplete/name/id/placeholder/label/form context, scanned

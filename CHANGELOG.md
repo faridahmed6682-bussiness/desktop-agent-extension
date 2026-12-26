@@ -8,6 +8,26 @@ asset names always agree).
 
 ## [Unreleased]
 
+### Changed
+- Confirmation policy default is now `tab_close_only`
+  (শুধু ট্যাব বন্ধে অনুমতি, বাকি সব অটো) — routine work
+  (click/type/submit/navigate/fetch/switch/back) no longer prompts
+  repeatedly, and the agent may open as many new tabs as needed
+  without asking, in every policy. Closing a tab always asks, in
+  every policy, agent-created tabs included; the card shows the
+  tab's title and redacted URL and is never session-approvable.
+  Existing installs migrate once: a stored `standard` (the old
+  default, indistinguishable from an explicit choice) becomes
+  `tab_close_only` and a versioned flag is written, after which
+  re-selecting `standard` in Settings sticks; stored
+  `delete_only`/`delete_payment` are kept. `delete_only`,
+  `delete_payment` and `standard` remain selectable. Hard blocks
+  stay blocks, never prompts, in every policy: per-site Block,
+  `allowed_domains`, private/credential fetch and new-tab URLs,
+  bad schemes, and secret fields (password/OTP/payment PIN are
+  never filled). The system prompt now encourages opening
+  parallel research tabs instead of discouraging `new_tab`.
+
 ### Added
 - Computer-shop tools (🖥️ দোকান tab, `src/shop.js`): Bengali big-button UI,
   customer profiles stored only in local storage (consent-gated, masked
@@ -55,7 +75,7 @@ asset names always agree).
 - False "থামো" detection: tightened `Logic.classifyInterrupt` for polite
   negations ("প্লিজ থামো না", "থামো বলিনি"), UI/text mentions
   ("থামো বাটন খুঁজো", "থামো লেখা আছে"), and questions ("কখন থামো").
-- Default confirmation policy is now `standard`; red/unknown tiers
+- Red/unknown confirmation tiers
   are never session-approvable and yellow session approval is scoped
   to origin+action+reason+destination; untrusted-data delimiter
   injection escaped; `fetch_page` validates every redirect hop

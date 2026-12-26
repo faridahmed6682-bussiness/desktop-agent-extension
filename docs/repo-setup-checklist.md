@@ -149,13 +149,20 @@ these are the v1 systems (see README "v1 vs later" table):
 - [ ] (2) Indexed elements + small typed action vocab + history:
       only click/type/scroll/navigate/back/wait/done/ask; history sent.
 - [ ] (3) Observe → confirm: snapshot before every action;
-      confirmation card on recognised consequential actions.
+      confirmation card per the confirm policy — default
+      `tab_close_only` asks only before closing a tab (new tabs
+      open freely); stricter delete/payment or `standard`
+      policies ask on recognised consequential actions.
       Limited route cache/replay is v1: only clean navigate (no
       query/fragment/credentials/sensitive path), scroll/back/wait
       and non-consequential clicks; never type/secret/consequential
       steps or sensitive goals; replay revalidates, model self-heals.
 - [ ] (4) Ask / per-site Allow-Ask-Block, ref expiry, pre-action
-      visible+enabled check; payment/delete confirm even in Allow.
+      visible+enabled check; close_tab confirms in every policy
+      and mode (Allow included); payment/delete confirm in
+      Allow only under the stricter policies that ask for them
+      (`standard` / `delete_payment` / `delete_only`), not in
+      the default `tab_close_only`.
 - [ ] (5) Role/name/ref snapshot, stale-ref error (mismatch = stale,
       no remap), post-action change verification.
 - [ ] (6) Numbered badge overlay + visible smooth cursor; badges and
