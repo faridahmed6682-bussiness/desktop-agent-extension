@@ -168,7 +168,9 @@ test('taint load race: snapshot waits, unknown taint fails closed, panel copy ho
   /* safety/nested descriptors carry checked + boolean hasValue,
    * and radio/switch roles join the safety scan */
   assert.match(content, /info\.hasValue = \(function \(\)/);
-  assert.match(content, /hasValue: \(function \(\)/);
+  /* nested hasValue is computed after secret classification so
+   * a secret value is never read for a filled boolean */
+  assert.match(content, /info\.secret = Logic\.isSecretElement\(info\);[\s\S]{0,400}info\.hasValue = \(function \(\) \{\s*if \(info\.secret \|\| info\.sensitiveValue\) return false;/);
   assert.match(content, /\[role="radio"\], \[role="switch"\]/);
   const html = read('src/panel.html');
   assert.match(html, /শনাক্ত হওয়া কাস্টমার-তথ্যের পেজে/);

@@ -9,6 +9,21 @@ asset names always agree).
 ## [Unreleased]
 
 ### Added
+- Handover auto-resume: when the agent hands a CAPTCHA / login /
+  OTP / payment / upload / manual-form step to the user it records
+  a boolean/count baseline first (never a password/OTP/PIN or
+  CAPTCHA-token value), then watches via MutationObserver + URL
+  change + 1s polling fallback. Confidence >= 0.85 auto-continues
+  after an 800ms stability window and a re-snapshot + goal check
+  (payment needs >= 0.95: newly appeared success text AND a
+  transaction/reference number; uncertain payment warns and never
+  repays, and the agent never submits a payment itself). Mid
+  confidence shows the Bengali "আমি শেষ করেছি" Done button
+  (always available, verified before continuing); low stays in
+  handover with a Bengali reason. Timeout never auto-advances,
+  auto-resumes are loop-capped per origin+kind, secret fields are
+  still never filled, customer masking and the `tab_close_only`
+  permission default are unchanged.
 - Four speed/accuracy layers (all clean-room, no copied code):
   Playwright-style accessibility snapshot
   (`- button "নাম" [ref=eN] [state]`, grouped by labelled

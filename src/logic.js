@@ -1670,6 +1670,465 @@ var Logic = (function () {
       safety.reasons.join(',') + '|' + safety.detail.join(',');
   }
 
+
+  /* ---------- handover auto-resume ----------
+   * When the agent hands a step to the user (CAPTCHA / login /
+   * OTP / payment / upload / manual form) it first records a
+   * BASELINE of boolean/count signals only — never a password,
+   * OTP, PIN or CAPTCHA-token value — then watches for the
+   * step to finish. Confidence >= 0.85 auto-continues (payment
+   * needs >= 0.95: success text AND a transaction/reference
+   * number, newly appeared); mid confidence shows the Bengali
+   * "আমি শেষ করেছি" Done button; low stays in handover with a
+   * Bengali reason. Timeout never auto-advances. The agent
+   * never submits a payment itself. */
+  var HANDOVER_AUTO_CONFIDENCE = 0.85;
+  var HANDOVER_PAYMENT_CONFIDENCE = 0.95;
+  var HANDOVER_MID_CONFIDENCE = 0.55;
+  var HANDOVER_STABILITY_MS = 800; /* within the 0.6-1.2s band */
+  var HANDOVER_POLL_MS = 1000; /* within the 0.5-1.5s band */
+  var HANDOVER_TIMEOUT_MS = 5 * 60 * 1000;
+  var HANDOVER_MAX_AUTO_RESUMES = 3;
+
+  function handoverTextOf(el) {
+    var form = (el && el.formContext) || {};
+    return [el && (el.labelFull || el.label) || '', el && el.ariaLabel || '',
+      el && el.placeholder || '', el && el.title || '', el && el.alt || '',
+      el && el.contextText || '',
+      identWords([el && el.name, el && el.id, el && el.className].join(' ')),
+      identWords([form.id, form.name, form.label, form.action].join(' '))]
+      .join(' ');
+  }
+  function isOtpElement(el) {
+    if (!el || !isInputLike(el)) return false;
+    if (/one-time-code/.test(String(el.autocomplete || '').toLowerCase())) return true;
+    var t = handoverTextOf(el);
+    if (/\b(otp|one time|totp|2fa|mfa|verification (code|number|pin)|verify (your |the )?(code|number|pin)|auth code|security code)\b/i.test(t)) return true;
+    if (/ওটিপি|যাচাইকরণ কোড/.test(t)) return true;
+    var compact = identCompact([el.name, el.id, el.className].join(' '));
+    return /^(digit|otpdigit|code|pin)\d+$/.test(compact) &&
+      !/(bkash|nagad|payment|checkout)/i.test(t);
+  }
+  function isPasswordElement(el) {
+    if (!el || !isInputLike(el)) return false;
+    if (String(el.type || '').toLowerCase() === 'password') return true;
+    if (el.passwordLike) return true;
+    if (/(current-password|new-password)/.test(String(el.autocomplete || '').toLowerCase())) return true;
+    return /\b(password|passwd|passphrase)\b|পাসওয়ার্ড/i.test(handoverTextOf(el)) &&
+      !isOtpElement(el);
+  }
+  function isPaymentFieldElement(el) {
+    if (!el || !isInputLike(el)) return false;
+    var ac = String(el.autocomplete || '').toLowerCase();
+    if (/cc-number|cc-csc|cc-exp/.test(ac)) return true;
+    var t = handoverTextOf(el);
+    if (/\b(card number|cvv|cvc|expiry|expiration|valid thru)\b|কার্ডের? নম্বর/i.test(t)) return true;
+    /* Wallet PIN (bKash/Nagad/payment context) is a payment step. */
+    if (/\b(pin|mpin)\b|পিন/i.test(t) &&
+        /(bkash|nagad|rocket|payment|checkout|pay|wallet|বিকাশ|নগদ|পেমেন্ট)/i.test(t)) return true;
+    return false;
+  }
+  function handoverUrlPath(url) {
+    var p = pathOfDest(String(url || ''));
+    return String(p || '/').toLowerCase();
+  }
+  var HANDOVER_SUCCESS_RE = /(payment (successful|success|complete|completed|confirmed)|successfully paid|payment done|paid successfully|transaction (successful|success|complete|completed)|order (confirmed|placed|successful)|পেমেন্ট (সফল|সম্পন্ন|হয়ে গেছে)|সফলভাবে পেমেন্ট|টাকা পাঠানো হয়েছে)/i;
+  /* A txn/reference NUMBER needs an explicit id/no/number
+   * marker: "payment successful" alone is not a number. The
+   * value itself is never extracted or stored. */
+  var HANDOVER_TXN_RE = /(\b(transaction|txn|trx|reference|ref|order|invoice|payment|receipt)[ -]?(id|no\.?|number|#)\s*[:#-]?\s*[A-Z0-9][A-Z0-9-]{3,}\b|\btrxid\b\s*[:#-]?\s*[A-Z0-9][A-Z0-9-]{3,}\b|লেনদেন (নম্বর|আইডি)\s*[:#-]?\s*[A-Z0-9][A-Z0-9-]{3,})/i;
+  var HANDOVER_FAILURE_RE = /(payment (failed|declined|unsuccessful|cancelled|canceled)|transaction (failed|declined)|পেমেন্ট (ব্যর্থ|হয়নি)|লেনদেন ব্যর্থ)/i;
+
+  /* Normalize a snapshot into handover signals. Reads only
+   * descriptors + the content script's boolean probe
+   * (snapshot.handover); secret values are never consulted —
+   * a secret field contributes presence only. On customer
+   * pages the excerpt is never scanned (masking preserved);
+   * the content probe's local booleans still count. */
+  function handoverProbe(snapshot) {
+    var snap = snapshot || {};
+    var extra = snap.handover || {};
+    var seen = {};
+    var elements = [];
+    ((snap.elements || []).concat(snap.safetyElements || [])).forEach(function (el) {
+      if (!el) return;
+      var key = [el.tag, el.type, el.name, el.id,
+        cleanText(el.labelFull || el.label || '', 80)].join('|');
+      if (seen[key]) return;
+      seen[key] = 1;
+      elements.push(el);
+    });
+    var probe = {
+      url: redactUrl(snap.url || ''),
+      origin: originOf(snap.url || ''),
+      path: handoverUrlPath(snap.url || ''),
+      captchaPresent: false, captchaTokenFilled: !!extra.captchaTokenFilled,
+      passwordPresent: false, otpPresent: false,
+      paymentFieldPresent: false, secretPresent: false,
+      crossOriginFramePresent: false,
+      profilePresent: !!extra.profilePresent,
+      logoutPresent: !!extra.logoutPresent,
+      submitEnabled: false, submitDisabled: false,
+      nextEnabled: false, nextDisabled: false,
+      requiredTotal: 0, requiredValid: 0, requiredInvalid: 0,
+      filePresent: false, fileRequiredEmpty: false,
+      uploadProgress: typeof extra.uploadProgress === 'number'
+        ? Math.max(0, Math.min(100, extra.uploadProgress)) : null,
+      uploadPreview: !!extra.uploadPreview,
+      uploadFileChosen: !!extra.uploadFileChosen,
+      successText: !!extra.successText, txnPresent: !!extra.txnPresent,
+      failureText: !!extra.failureText,
+      truncated: !!(snap.safetyTruncated || snap.iframesTruncated ||
+        snap.captchaTruncated || snap.nestedScanTruncated),
+      customerDataPage: !!snap.customerDataPage
+    };
+    elements.forEach(function (el) {
+      var t = handoverTextOf(el);
+      if (isPasswordElement(el)) probe.passwordPresent = true;
+      if (isOtpElement(el)) probe.otpPresent = true;
+      if (isPaymentFieldElement(el)) probe.paymentFieldPresent = true;
+      if (isSecretElement(el)) probe.secretPresent = true;
+      if (el.robotCheckbox || ROBOT_RE.test(t)) probe.captchaPresent = true;
+      if (String(el.type || '').toLowerCase() === 'file') {
+        probe.filePresent = true;
+        if (el.required && !probe.uploadFileChosen) probe.fileRequiredEmpty = true;
+      }
+      var tag = String(el.tag || '').toLowerCase();
+      var type = String(el.type || '').toLowerCase();
+      var buttonLike = tag === 'button' || type === 'submit' ||
+        type === 'image' || el.role === 'button' || tag === 'a';
+      if (buttonLike && /\b(log ?out|sign ?out)\b|লগ ?আউট|সাইন ?আউট/i.test(t)) {
+        probe.logoutPresent = true; probe.profilePresent = true;
+      } else if (buttonLike &&
+          /\b(my account|profile|account settings|dashboard)\b|প্রোফাইল|আমার অ্যাকাউন্ট/i.test(t)) {
+        probe.profilePresent = true;
+      }
+      if (buttonLike && tag !== 'a') {
+        if (/\b(next|continue|proceed)\b|পরবর্তী|এগিয়ে যান|চালিয়ে যান/i.test(t)) {
+          if (el.disabled) probe.nextDisabled = true; else probe.nextEnabled = true;
+        }
+        if (type === 'submit' || tag === 'button' ||
+            /\b(submit|verify|confirm|log ?in|sign ?in|pay)\b|জমা দিন|যাচাই|লগইন/i.test(t)) {
+          if (el.disabled) probe.submitDisabled = true; else probe.submitEnabled = true;
+        }
+      }
+      /* Required manual-form fields: validity boolean from the
+       * content probe when present; otherwise non-secret
+       * hasValue only. Secret fields never count here. */
+      if (el.required && isInputLike(el) && !isSecretElement(el) &&
+          type !== 'file') {
+        probe.requiredTotal += 1;
+        if (el.valid === true || (el.valid == null && el.hasValue === true)) {
+          probe.requiredValid += 1;
+        } else {
+          probe.requiredInvalid += 1;
+        }
+      }
+    });
+    if (typeof extra.requiredTotal === 'number') {
+      probe.requiredTotal = extra.requiredTotal;
+      probe.requiredValid = Number(extra.requiredValid) || 0;
+      probe.requiredInvalid = Math.max(0,
+        probe.requiredTotal - probe.requiredValid);
+    }
+    (snap.captchaElements || []).forEach(function (c) {
+      if (c && c.visible !== false) probe.captchaPresent = true;
+    });
+    (snap.iframes || []).forEach(function (f) {
+      if (!f || f.visible === false) return;
+      var ftext = String(f.src || '') + ' ' + String(f.title || '');
+      if (CAPTCHA_RE.test(ftext)) probe.captchaPresent = true;
+      if (f.crossOrigin && !isKnownEmbedFrame(f.src)) {
+        probe.crossOriginFramePresent = true;
+      }
+    });
+    if (!probe.customerDataPage) {
+      var text = String(snap.title || '') + ' ' + String(snap.excerpt || '');
+      if (HANDOVER_SUCCESS_RE.test(text)) probe.successText = true;
+      if (HANDOVER_TXN_RE.test(text)) probe.txnPresent = true;
+      if (HANDOVER_FAILURE_RE.test(text)) probe.failureText = true;
+    }
+    probe.isLoginUrl = /\b(login|log-in|sign-in|signin|auth|sso)\b/.test(
+      identWords(probe.path));
+    probe.isOtpUrl = /\b(otp|verify|verification|two-factor|2fa)\b/.test(
+      identWords(probe.path));
+    probe.isPaymentUrl = /\b(checkout|payment|pay|billing)\b/.test(
+      identWords(probe.path));
+    return probe;
+  }
+
+  function handoverKinds(probe, reasons) {
+    var kinds = [];
+    var r = reasons || [];
+    if (probe.paymentFieldPresent || r.indexOf('payment') !== -1 ||
+        r.indexOf('payment-iframe') !== -1) kinds.push('payment');
+    if (probe.captchaPresent || r.indexOf('captcha') !== -1) kinds.push('captcha');
+    if (probe.otpPresent || r.indexOf('secret-iframe') !== -1) kinds.push('otp');
+    if (probe.passwordPresent) kinds.push('login');
+    if (!kinds.length && probe.crossOriginFramePresent) kinds.push('frame');
+    if (!kinds.length && probe.secretPresent) kinds.push('secret');
+    if (!kinds.length && (probe.filePresent || probe.uploadProgress != null)) {
+      kinds.push('upload');
+    }
+    if (!kinds.length && probe.requiredTotal > 0) kinds.push('manual-form');
+    if (!kinds.length) kinds.push('manual');
+    return kinds;
+  }
+
+  /* Baseline taken BEFORE handover: signals + goal hash only. */
+  function handoverBaseline(snapshot, opts) {
+    opts = opts || {};
+    var probe = handoverProbe(snapshot);
+    var reasons = opts.reasons ||
+      classifySafety(snapshot).reasons;
+    var kinds = opts.kinds || handoverKinds(probe, reasons);
+    return {
+      version: 1,
+      kind: kinds[0], kinds: kinds, reasons: reasons.slice(),
+      probe: probe,
+      goalHash: hashString(String(opts.goal || '')),
+      at: typeof opts.at === 'number' ? opts.at : Date.now()
+    };
+  }
+
+  /* Should this snapshot hand over to the user at all? Safety
+   * pauses always do; upload/manual-form only when the goal or
+   * an in-progress upload says the user must act, so ordinary
+   * forms the agent can fill never pause. */
+  function handoverTrigger(snapshot, goal) {
+    var safety = classifySafety(snapshot);
+    var probe = handoverProbe(snapshot);
+    if (safety.pause) {
+      return { handover: true, reasons: safety.reasons,
+        kinds: handoverKinds(probe, safety.reasons), probe: probe };
+    }
+    var g = String(goal || '');
+    var uploadGoal = /(\bupload\b|আপলোড|\battach\b|\bphoto\b|ছবি|\bfile\b|ফাইল|\bdocument\b|ডকুমেন্ট)/i.test(g);
+    if ((probe.uploadProgress != null && probe.uploadProgress < 100) ||
+        (probe.fileRequiredEmpty && uploadGoal)) {
+      return { handover: true, reasons: ['upload'], kinds: ['upload'], probe: probe };
+    }
+    return { handover: false, reasons: [], kinds: [], probe: probe };
+  }
+
+  var HANDOVER_REASON_BN = {
+    captcha: 'CAPTCHA এখনো শেষ হয়নি — নিজে টিক/যাচাইটা শেষ করুন।',
+    login: 'লগইন এখনো শেষ হয়নি — পাসওয়ার্ডের ঘরটা এখনো দেখা যাচ্ছে।',
+    otp: 'যাচাইকরণ কোডের ধাপ এখনো শেষ হয়নি — কোডটা নিজে বসিয়ে এগিয়ে যান।',
+    payment: 'পেমেন্ট নিশ্চিত হয়নি — সফল বার্তা আর লেনদেন নম্বর দুটোই দেখা যাচ্ছে না। আবার পেমেন্ট করবেন না, আগে অবস্থা দেখুন।',
+    upload: 'আপলোড এখনো শেষ হয়নি — ১০০% বা প্রিভিউ দেখা পর্যন্ত অপেক্ষা করুন।',
+    'manual-form': 'ফর্মের দরকারি ঘরগুলো এখনো ঠিকমতো ভরা হয়নি।',
+    frame: 'ভেতরের ফ্রেমের ধাপটা এখনো শেষ হয়েছে কিনা বোঝা যাচ্ছে না।',
+    secret: 'গোপন ধাপটা এখনো শেষ হয়েছে কিনা বোঝা যাচ্ছে না।',
+    manual: 'এই ধাপটা শেষ হয়েছে কিনা এখনো বোঝা যাচ্ছে না।'
+  };
+
+  function evaluateHandover(baseline, snapshot, opts) {
+    opts = opts || {};
+    var base = (baseline && baseline.probe) || handoverProbe({});
+    var kinds = (baseline && baseline.kinds && baseline.kinds.length)
+      ? baseline.kinds : ['manual'];
+    var cur = handoverProbe(snapshot);
+    var signals = [];
+    var urlChanged = cur.url !== base.url;
+    var leftLogin = base.isLoginUrl && !cur.isLoginUrl;
+    var nextStep = urlChanged || cur.profilePresent ||
+      (cur.submitEnabled && !cur.otpPresent && !cur.passwordPresent);
+    var perKind = {};
+
+    kinds.forEach(function (kind) {
+      var conf = 0.2;
+      if (kind === 'captcha') {
+        var gone = base.captchaPresent && !cur.captchaPresent;
+        var submitNow = cur.submitEnabled &&
+          (base.submitDisabled || !base.submitEnabled);
+        if (cur.captchaTokenFilled) signals.push('captcha-token-filled');
+        if (gone) signals.push('captcha-gone');
+        if (submitNow) signals.push('submit-enabled');
+        if (cur.captchaTokenFilled && (gone || submitNow)) conf = 0.96;
+        else if (cur.captchaTokenFilled) conf = 0.88;
+        else if (gone && submitNow) conf = 0.9;
+        else if (gone) conf = 0.72;
+        else if (submitNow) conf = 0.65;
+        else conf = cur.captchaPresent ? 0.2 : 0.5;
+      } else if (kind === 'login') {
+        var pwGone = base.passwordPresent && !cur.passwordPresent;
+        if (pwGone) signals.push('password-gone');
+        if (cur.profilePresent && !base.profilePresent) signals.push('profile-or-logout');
+        if (leftLogin) signals.push('left-login-url');
+        if (pwGone && cur.profilePresent) conf = 0.96;
+        else if (pwGone && leftLogin) conf = 0.92;
+        else if (pwGone && urlChanged) conf = 0.86;
+        else if (pwGone) conf = 0.75;
+        else if (cur.profilePresent && leftLogin) conf = 0.6;
+        else conf = 0.2;
+      } else if (kind === 'otp') {
+        var otpGone = base.otpPresent && !cur.otpPresent;
+        if (otpGone) signals.push('otp-gone');
+        if (otpGone && (nextStep || leftLogin)) signals.push('next-step');
+        var otpFrameGone = base.crossOriginFramePresent &&
+          !cur.crossOriginFramePresent;
+        if (otpFrameGone) signals.push('otp-frame-gone');
+        if (otpGone && (cur.profilePresent || cur.successText)) conf = 0.95;
+        else if (!base.otpPresent && otpFrameGone && nextStep) conf = 0.88;
+        else if (otpGone && (urlChanged || nextStep)) conf = 0.9;
+        else if (otpGone) conf = 0.78;
+        else conf = 0.2;
+      } else if (kind === 'payment') {
+        /* Success + txn must be NEW vs baseline: a banner that
+         * was already there proves nothing about this payment. */
+        var newSuccess = cur.successText && !base.successText;
+        var newTxn = cur.txnPresent && !base.txnPresent;
+        var bothAlready = base.successText && base.txnPresent;
+        if (newSuccess) signals.push('payment-success-text');
+        if (newTxn) signals.push('txn-number-present');
+        if (cur.failureText && !base.failureText) {
+          signals.push('payment-failure-text');
+          conf = 0.1;
+        } else if (newSuccess && newTxn) {
+          conf = cur.paymentFieldPresent ? 0.95 : 0.98;
+        } else if (cur.successText && cur.txnPresent && bothAlready &&
+            !cur.paymentFieldPresent && urlChanged) {
+          conf = 0.9; /* below payment bar: Done-verify only */
+        } else if (newSuccess || cur.successText) conf = 0.7;
+        else if (newTxn || cur.txnPresent) conf = 0.65;
+        else if (base.crossOriginFramePresent &&
+            !cur.crossOriginFramePresent) {
+          /* Paid inside a cross-origin frame that closed: no
+           * success text is visible to us — Done-verify only. */
+          signals.push('payment-frame-gone');
+          conf = urlChanged ? 0.75 : 0.7;
+        } else if (!cur.paymentFieldPresent && urlChanged) conf = 0.6;
+        else conf = 0.25;
+      } else if (kind === 'upload') {
+        var pct = cur.uploadProgress;
+        if (pct != null && pct >= 100) signals.push('upload-100');
+        if (cur.uploadPreview && !base.uploadPreview) signals.push('upload-preview');
+        if (pct != null && pct >= 100 && cur.uploadPreview) conf = 0.96;
+        else if (pct != null && pct >= 100) conf = 0.88;
+        else if (cur.uploadPreview && !base.uploadPreview) conf = 0.8;
+        else if (pct != null && pct > 0) conf = 0.35;
+        else if (cur.uploadFileChosen && !base.uploadFileChosen) conf = 0.6;
+        else conf = 0.25;
+      } else if (kind === 'manual-form') {
+        var allValid = cur.requiredTotal > 0 && cur.requiredInvalid === 0;
+        var nextNow = cur.nextEnabled &&
+          (base.nextDisabled || !base.nextEnabled);
+        if (allValid) signals.push('required-valid');
+        if (nextNow) signals.push('next-enabled');
+        if (allValid && (nextNow || cur.nextEnabled)) conf = 0.9;
+        else if (allValid) conf = 0.8;
+        else if (nextNow) conf = 0.7;
+        else conf = 0.3;
+      } else if (kind === 'frame') {
+        var frameGone = base.crossOriginFramePresent &&
+          !cur.crossOriginFramePresent;
+        if (frameGone) signals.push('frame-gone');
+        if (frameGone && cur.profilePresent) conf = 0.92;
+        else if (frameGone && urlChanged) conf = 0.88;
+        else if (frameGone) conf = 0.72;
+        else conf = 0.25;
+      } else { /* secret / manual */
+        var secretGone = base.secretPresent && !cur.secretPresent;
+        if (secretGone) signals.push('secret-gone');
+        if (secretGone && (urlChanged || cur.profilePresent)) conf = 0.88;
+        else if (secretGone) conf = 0.72;
+        else conf = 0.25;
+      }
+      perKind[kind] = conf;
+    });
+
+    var confidence = Math.min.apply(null,
+      kinds.map(function (k) { return perKind[k]; }));
+    var weakest = kinds[0];
+    kinds.forEach(function (k) {
+      if (perKind[k] < perKind[weakest]) weakest = k;
+    });
+
+    /* A NEW secret step that was not in the baseline (login ->
+     * OTP, form -> CAPTCHA) is a fresh handover, never an
+     * auto-continue past it. */
+    var blocking = null;
+    if (cur.otpPresent && !base.otpPresent && kinds.indexOf('otp') === -1) blocking = 'otp';
+    else if (cur.captchaPresent && !base.captchaPresent &&
+        !cur.captchaTokenFilled && kinds.indexOf('captcha') === -1) blocking = 'captcha';
+    else if (cur.paymentFieldPresent && !base.paymentFieldPresent &&
+        kinds.indexOf('payment') === -1) blocking = 'payment';
+    else if (cur.passwordPresent && !base.passwordPresent &&
+        kinds.indexOf('login') === -1) blocking = 'login';
+    if (blocking) {
+      confidence = Math.min(confidence, 0.5);
+      signals.push('new-' + blocking + '-step');
+    }
+    /* A truncated scan may have missed the very field that
+     * matters: never auto-continue on it. */
+    if (cur.truncated) confidence = Math.min(confidence, 0.8);
+
+    var paymentKind = kinds.indexOf('payment') !== -1;
+    var autoBar = paymentKind ? HANDOVER_PAYMENT_CONFIDENCE
+      : HANDOVER_AUTO_CONFIDENCE;
+    var timedOut = !!opts.timedOut ||
+      (typeof opts.elapsedMs === 'number' &&
+       opts.elapsedMs >= HANDOVER_TIMEOUT_MS);
+    var decision = confidence >= autoBar ? 'auto'
+      : (confidence >= HANDOVER_MID_CONFIDENCE ? 'done' : 'stay');
+    if (timedOut && decision === 'auto') decision = 'done';
+    var paymentUncertain = paymentKind && confidence < HANDOVER_PAYMENT_CONFIDENCE;
+    /* Done button: always shown, but verify before continue —
+     * mid confidence + the user's word continues (payment only
+     * from 0.65 up, with a do-not-repay warning); low stays. */
+    var continueAllowed = decision === 'auto' ||
+      (!!opts.userDone && !blocking && !cur.failureText &&
+       confidence >= (paymentKind ? 0.65 : HANDOVER_MID_CONFIDENCE));
+    var reasonBn;
+    if (timedOut) {
+      reasonBn = 'অনেকক্ষণ হয়ে গেছে — এজেন্ট নিজে থেকে এগোবে না। ' +
+        'ধাপটা শেষ হলে "আমি শেষ করেছি" চাপুন, যাচাই করে তারপর এগোব।';
+    } else if (blocking) {
+      reasonBn = 'নতুন আরেকটা গোপন ধাপ এসেছে — সেটাও নিজে শেষ করুন, তারপর এগোব।';
+    } else if (decision === 'auto') {
+      reasonBn = 'ধাপটা শেষ হয়েছে বোঝা গেছে — নিজে থেকেই আবার শুরু করছি।';
+    } else if (paymentUncertain && confidence >= HANDOVER_MID_CONFIDENCE) {
+      reasonBn = 'পেমেন্ট নিশ্চিত নয় — আবার পেমেন্ট করবেন না। ' +
+        'সফল বার্তা/লেনদেন নম্বর দেখলে "আমি শেষ করেছি" চাপুন।';
+    } else if (decision === 'done') {
+      reasonBn = 'মনে হচ্ছে ধাপটা শেষ — ঠিক হলে "আমি শেষ করেছি" চাপুন, যাচাই করে এগোব।';
+    } else {
+      reasonBn = HANDOVER_REASON_BN[weakest] || HANDOVER_REASON_BN.manual;
+    }
+    return {
+      kind: kinds[0], kinds: kinds.slice(), weakestKind: weakest,
+      confidence: Math.round(confidence * 100) / 100,
+      decision: decision, continueAllowed: continueAllowed,
+      signals: signals, blocking: blocking,
+      paymentUncertain: paymentUncertain, timedOut: timedOut,
+      reasonBn: reasonBn,
+      decisionKey: kinds.join('+') + '|' + decision + '|' +
+        signals.slice().sort().join(',') + '|' + (blocking || '')
+    };
+  }
+
+  /* Stability: the same auto decision must hold for
+   * HANDOVER_STABILITY_MS before the agent continues, so a
+   * flickering DOM cannot trigger a resume. */
+  function handoverStability(prev, evaluation, now) {
+    var t = typeof now === 'number' ? now : Date.now();
+    if (!evaluation || evaluation.decision !== 'auto') {
+      return { stable: false, key: '', since: t };
+    }
+    if (!prev || prev.key !== evaluation.decisionKey) {
+      return { stable: false, key: evaluation.decisionKey, since: t };
+    }
+    return { stable: t - prev.since >= HANDOVER_STABILITY_MS,
+      key: prev.key, since: prev.since };
+  }
+
+  /* Loop break: cap auto-resumes per origin+kind in one run;
+   * past the cap only the verified Done button continues. */
+  function handoverAutoResumeAllowed(count) {
+    return (Number(count) || 0) < HANDOVER_MAX_AUTO_RESUMES;
+  }
+
   var CONSEQUENTIAL_RE = /\b(place (?:your |a |the )?bid|make (?:your |a |the )?bid|submit (?:your |a |the )?bid|bid now|bid on|go[- ]?live|start live(?: stream| streaming)?|start streaming|start stream|ban|kick|send|post|publish|share|delete|remove|erase|discard|revoke|buy|pay|payment|order|subscribe|unsubscribe|transfer|submit|confirm|checkout|purchase|complete purchase|complete order|place order|confirm order|proceed|yes|agree|accept|save|sign up|register|log[- ]?in|sign[- ]?in|verify|authenticate|log[- ]?out|sign[- ]?out|deactivate|disable|enable|activate|close account|book|booking|reserve|reservation|donate|donation|approve|authorize|authorise|allow|grant|deny|reject|decline|withdraw|withdrawal|cancel|block|unblock|unfollow|leave|terminate|refund|charge|upload|invite|join|follow|apply|create|update|report|archive|mute|wipe|destroy|purge|disconnect|unlink|clear all|empty trash|reset pass[-_ ]?word|change pass[-_ ]?word|move to trash|trash|end membership|end subscription|stop subscription|stop membership|upgrade|renew|downgrade|exit group|exit|unfriend)\b/i;
   /* Auth / reveal-secret actions confirm even in Allow mode, like
    * payment/delete: a JS Log in / Verify button (no form, no href)
@@ -4733,7 +5192,7 @@ var Logic = (function () {
       return out('progress');
     }
     /* Resume before stop/pause: "থামো না, চালাও" means continue. */
-    if (/^(আবার শুরু|আবার চালাও|চালাও|চালু করো|চালিয়ে যাও|এগিয়ে যাও|resume|continue|carry on)( করো| করুন| দাও)?$/.test(low) ||
+    if (/^(আবার শুরু|আবার চালাও|চালাও|চালু করো|চালিয়ে যাও|এগিয়ে যাও|আমি শেষ করেছি|শেষ করেছি|হয়ে গেছে|resume|continue|carry on|done)( করো| করুন| দাও)?$/.test(low) ||
         /(^|\s)(আবার শুরু করো|আবার শুরু করুন|চালিয়ে যাও|এগিয়ে যাও)[.!।]?$/.test(core) ||
         /না[,，]?\s*(চালাও|চালিয়ে যাও|এগিয়ে যাও)[.!।]?$/.test(core) ||
         (status === 'paused' &&
@@ -7182,6 +7641,17 @@ var Logic = (function () {
     SHOP_TAINT_TTL_MS: SHOP_TAINT_TTL_MS, shopTaintKey: shopTaintKey,
     pruneShopTaint: pruneShopTaint, isShopTainted: isShopTainted,
     classifySafety: classifySafety, safetyAckKey: safetyAckKey,
+    HANDOVER_AUTO_CONFIDENCE: HANDOVER_AUTO_CONFIDENCE,
+    HANDOVER_PAYMENT_CONFIDENCE: HANDOVER_PAYMENT_CONFIDENCE,
+    HANDOVER_MID_CONFIDENCE: HANDOVER_MID_CONFIDENCE,
+    HANDOVER_STABILITY_MS: HANDOVER_STABILITY_MS,
+    HANDOVER_POLL_MS: HANDOVER_POLL_MS,
+    HANDOVER_TIMEOUT_MS: HANDOVER_TIMEOUT_MS,
+    HANDOVER_MAX_AUTO_RESUMES: HANDOVER_MAX_AUTO_RESUMES,
+    handoverProbe: handoverProbe, handoverBaseline: handoverBaseline,
+    handoverTrigger: handoverTrigger, evaluateHandover: evaluateHandover,
+    handoverStability: handoverStability,
+    handoverAutoResumeAllowed: handoverAutoResumeAllowed,
     isKnownEmbedFrame: isKnownEmbedFrame,
     isConsequentialLabel: isConsequentialLabel, isAuthElement: isAuthElement,
     effectiveFormAction: effectiveFormAction, clickDestination: clickDestination,

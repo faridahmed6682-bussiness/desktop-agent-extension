@@ -718,7 +718,7 @@
       return b;
     };
     if (m === 'pause') {
-      makeBtn('▶ আবার শুরু', 'resume-btn', 'এই পেজ থেকেই কাজ আবার শুরু করুন', function () {
+      makeBtn('✓ আমি শেষ করেছি', 'resume-btn', 'ধাপটা শেষ — যাচাই করে আবার শুরু করুন', function () {
         setMiniAction('none', null);
         setMiniStepText('আবার শুরু হচ্ছে…');
         sendMini('mini-resume');
@@ -2038,7 +2038,12 @@
      * to know a personal field beyond the ref cap is filled.
      * Choice fields count only when checked; a select counts
      * only on a non-placeholder chosen option. */
+    info.valid = (info.secret || info.sensitiveValue) ? undefined
+      : (el.validity ? !!el.validity.valid : undefined);
     info.hasValue = (function () {
+      /* Secret/sensitive values are never read, not even for a
+       * filled boolean. */
+      if (info.secret || info.sensitiveValue) return false;
       try {
         var t = (el.type || '').toLowerCase();
         if (t === 'checkbox' || t === 'radio' ||
@@ -2171,29 +2176,33 @@
        * detection; the raw value itself never leaves. */
       checked: !!(el.checked ||
         (el.getAttribute && el.getAttribute('aria-checked') === 'true')),
-      hasValue: (function () {
-        try {
-          var t = (el.type || '').toLowerCase();
-          if (t === 'checkbox' || t === 'radio') return !!el.checked;
-          if (tag === 'select') {
-            var sel = el.selectedOptions && el.selectedOptions[0];
-            var txt = sel ? String(sel.text || sel.value || '').trim() : '';
-            return txt !== '' &&
-              !/^\s*(select|choose|please select|বেছে নিন|--)/i.test(txt);
-          }
-          if (tag === 'input' || tag === 'textarea') {
-            return String(el.value || '').trim() !== '';
-          }
-          if (el.isContentEditable) {
-            return String(el.innerText || '').trim() !== '';
-          }
-        } catch (e) {}
-        return false;
-      })(),
+      hasValue: false,
       value: null
     };
     info.secret = Logic.isSecretElement(info);
     info.sensitiveValue = Logic.isSensitiveValueElement(info);
+    /* Boolean-only presence, computed AFTER secret
+     * classification so a secret/sensitive value is never read. */
+    info.hasValue = (function () {
+      if (info.secret || info.sensitiveValue) return false;
+      try {
+        var t = (el.type || '').toLowerCase();
+        if (t === 'checkbox' || t === 'radio') return !!el.checked;
+        if (tag === 'select') {
+          var sel = el.selectedOptions && el.selectedOptions[0];
+          var txt = sel ? String(sel.text || sel.value || '').trim() : '';
+          return txt !== '' &&
+            !/^\s*(select|choose|please select|বেছে নিন|--)/i.test(txt);
+        }
+        if (tag === 'input' || tag === 'textarea') {
+          return String(el.value || '').trim() !== '';
+        }
+        if (el.isContentEditable) {
+          return String(el.innerText || '').trim() !== '';
+        }
+      } catch (e) {}
+      return false;
+    })();
     info.shopFilled = !!(el.getAttribute && el.getAttribute('data-ba-shop-filled'));
     info.fingerprint = Logic.fingerprint(info);
     return info;
@@ -2473,6 +2482,243 @@
     return sum;
   }
 
+
+  /* ---------- handover auto-resume probe + watcher ----------
+   * Boolean/count signals only. Password/OTP/PIN values are
+   * never read; the CAPTCHA token contributes a filled/not
+   * boolean and its value is never stored or sent. Page text
+   * is scanned locally for success/txn/failure booleans — the
+   * text and any transaction number never leave this script,
+   * so customer masking is preserved. */
+  function collectHandoverProbe() {
+    var probe = {
+      captchaTokenFilled: false, requiredTotal: 0, requiredValid: 0,
+      uploadProgress: null, uploadPreview: false,
+      uploadFileChosen: false, successText: false,
+      txnPresent: false, failureText: false,
+      profilePresent: false, logoutPresent: false
+    };
+    try {
+      var tokenEls = document.querySelectorAll(
+        'textarea[name="g-recaptcha-response"],' +
+        'input[name="g-recaptcha-response"],' +
+        'textarea[name="h-captcha-response"],' +
+        'input[name="h-captcha-response"],' +
+        'input[name="cf-turnstile-response"],' +
+        'textarea[name="cf-turnstile-response"]');
+      for (var ti = 0; ti < tokenEls.length; ti++) {
+        /* Filled boolean only: length check, value discarded. */
+        if (tokenEls[ti].value && tokenEls[ti].value.length > 0) {
+          probe.captchaTokenFilled = true;
+          break;
+        }
+      }
+    } catch (e) {}
+    try {
+      var fields = document.querySelectorAll(
+        'input[required], textarea[required], select[required],' +
+        '[aria-required="true"]');
+      for (var fi = 0; fi < fields.length && fi < 500; fi++) {
+        var fel = fields[fi];
+        if (isOverlayNode(fel) || !isVisible(fel)) continue;
+        var ftype = String(fel.type || '').toLowerCase();
+        if (ftype === 'file' || ftype === 'hidden') continue;
+        /* Secret fields never count and are never inspected. */
+        var finfo = { tag: fel.tagName.toLowerCase(), type: ftype,
+          name: fel.name || '', id: fel.id || '',
+          autocomplete: fel.getAttribute ? (fel.getAttribute('autocomplete') || '') : '',
+          placeholder: fel.placeholder || '',
+          ariaLabel: fel.getAttribute ? (fel.getAttribute('aria-label') || '') : '',
+          label: '' };
+        if (Logic.isSecretElement(finfo)) continue;
+        probe.requiredTotal += 1;
+        var valid = false;
+        try {
+          valid = fel.validity ? !!fel.validity.valid
+            : String(fel.value || '').trim() !== '';
+        } catch (ve) { valid = false; }
+        if (valid) probe.requiredValid += 1;
+      }
+    } catch (e) {}
+    try {
+      var bars = document.querySelectorAll(
+        'progress, [role="progressbar"]');
+      for (var bi = 0; bi < bars.length && bi < 50; bi++) {
+        var bar = bars[bi];
+        if (isOverlayNode(bar) || !isVisible(bar)) continue;
+        var pct = null;
+        var now = bar.getAttribute ? bar.getAttribute('aria-valuenow') : null;
+        var max = bar.getAttribute ? bar.getAttribute('aria-valuemax') : null;
+        if (now != null && Number(max) > 0) {
+          pct = Number(now) / Number(max) * 100;
+        } else if (typeof bar.value === 'number' &&
+            typeof bar.max === 'number' && bar.max > 0) {
+          pct = bar.value / bar.max * 100;
+        }
+        if (pct != null && isFinite(pct)) {
+          pct = Math.max(0, Math.min(100, Math.round(pct)));
+          if (probe.uploadProgress == null || pct > probe.uploadProgress) {
+            probe.uploadProgress = pct;
+          }
+        }
+      }
+      /* Text "100%" only in an upload/progress context. */
+      if (probe.uploadProgress == null || probe.uploadProgress < 100) {
+        var ctxEls = document.querySelectorAll(
+          '[class*="upload" i], [class*="progress" i], [id*="upload" i]');
+        for (var ci = 0; ci < ctxEls.length && ci < 100; ci++) {
+          if (isOverlayNode(ctxEls[ci]) || !isVisible(ctxEls[ci])) continue;
+          var m = /(\d{1,3})\s*%/.exec(
+            String(ctxEls[ci].innerText || '').slice(0, 300));
+          if (m) {
+            var p2 = Math.min(100, Number(m[1]));
+            if (probe.uploadProgress == null || p2 > probe.uploadProgress) {
+              probe.uploadProgress = p2;
+            }
+          }
+        }
+      }
+      var previews = document.querySelectorAll(
+        'img[class*="preview" i], img[class*="thumb" i],' +
+        'video[class*="preview" i], canvas[class*="preview" i],' +
+        '[class*="upload-preview" i], [class*="file-preview" i],' +
+        'img[src^="blob:"]');
+      for (var pi = 0; pi < previews.length && pi < 50; pi++) {
+        if (!isOverlayNode(previews[pi]) && isVisible(previews[pi])) {
+          probe.uploadPreview = true;
+          break;
+        }
+      }
+      var fileInputs = document.querySelectorAll('input[type="file"]');
+      for (var ui = 0; ui < fileInputs.length; ui++) {
+        /* Chosen boolean only: file names never read/sent. */
+        if (fileInputs[ui].files && fileInputs[ui].files.length > 0) {
+          probe.uploadFileChosen = true;
+          break;
+        }
+      }
+    } catch (e) {}
+    try {
+      /* Full-text scan only where payment success could appear
+       * (or while watching): ordinary snapshots stay cheap.
+       * Booleans only either way. */
+      var payish = /(checkout|payment|pay|order|billing|success|complete|thank|receipt|confirm)/i
+        .test(location.pathname + ' ' + (document.title || ''));
+      var text = (payish || handoverWatch) && document.body
+        ? String(document.body.innerText || '').slice(0, 60000) : '';
+      var snapLike = { url: location.href, title: document.title || '',
+        excerpt: text, elements: [], handover: {} };
+      var textProbe = Logic.handoverProbe(snapLike);
+      probe.successText = textProbe.successText;
+      probe.txnPresent = textProbe.txnPresent;
+      probe.failureText = textProbe.failureText;
+    } catch (e) {}
+    return probe;
+  }
+
+  var handoverWatch = null;
+  /* Runtime-only: handover evaluations never go to the page
+   * via the CustomEvent fallback sendMini uses. */
+  function sendHandover(type, evaluation, watchId) {
+    try {
+      var p = api.runtime.sendMessage({ type: type, watchId: watchId,
+        text: evaluation ? evaluation.reasonBn : '',
+        evaluation: evaluation });
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+  }
+  function stopHandoverWatch() {
+    if (!handoverWatch) return;
+    var w = handoverWatch;
+    handoverWatch = null;
+    try { if (w.observer) w.observer.disconnect(); } catch (e) {}
+    if (w.interval) clearInterval(w.interval);
+    if (w.debounce) clearTimeout(w.debounce);
+    try {
+      window.removeEventListener('popstate', w.onUrl);
+      window.removeEventListener('hashchange', w.onUrl);
+    } catch (e) {}
+  }
+  function startHandoverWatch(msg) {
+    stopHandoverWatch();
+    var watch = {
+      id: msg.watchId, baseline: msg.baseline || null,
+      startedAt: Date.now(), lastEvalAt: 0, lastKey: '',
+      stability: null, observer: null, interval: null,
+      debounce: null, sentReady: false, timedOut: false,
+      onUrl: null
+    };
+    handoverWatch = watch;
+    var evaluate = function () {
+      if (handoverWatch !== watch || watch.sentReady) return;
+      var now = Date.now();
+      if (now - watch.lastEvalAt < 800) return;
+      watch.lastEvalAt = now;
+      var evaluation;
+      try {
+        var snap = takeSnapshot(false);
+        evaluation = Logic.evaluateHandover(watch.baseline, snap, {
+          elapsedMs: now - watch.startedAt
+        });
+      } catch (e) { return; }
+      if (evaluation.timedOut && !watch.timedOut) {
+        watch.timedOut = true;
+        sendHandover('handover-timeout', evaluation, watch.id);
+        watch.lastSentAt = now;
+      }
+      watch.stability = Logic.handoverStability(
+        watch.stability, evaluation, now);
+      if (evaluation.decision === 'auto' && watch.stability.stable) {
+        watch.sentReady = true;
+        sendHandover('handover-ready', evaluation, watch.id);
+        stopHandoverWatch();
+        return;
+      }
+      /* Status on change, plus a heartbeat so the panel's
+       * polling fallback can tell a live watcher from a dead
+       * one (navigation) without snapshotting every second. */
+      if (evaluation.decisionKey !== watch.lastKey ||
+          now - (watch.lastSentAt || 0) > 2000) {
+        watch.lastKey = evaluation.decisionKey;
+        watch.lastSentAt = now;
+        sendHandover('handover-status', evaluation, watch.id);
+      }
+    };
+    var schedule = function () {
+      if (watch.debounce) clearTimeout(watch.debounce);
+      watch.debounce = setTimeout(evaluate, 250);
+    };
+    watch.onUrl = schedule;
+    try {
+      if (typeof MutationObserver === 'function' &&
+          document.documentElement) {
+        watch.observer = new MutationObserver(function (records) {
+          for (var i = 0; i < records.length; i++) {
+            if (records[i].target && records[i].target.nodeType === 1 &&
+                isOverlayNode(records[i].target)) continue;
+            schedule();
+            return;
+          }
+        });
+        watch.observer.observe(document.documentElement, {
+          childList: true, subtree: true, characterData: true,
+          attributes: true,
+          attributeFilter: ['class', 'disabled', 'hidden',
+            'aria-disabled', 'aria-valuenow', 'style']
+        });
+      }
+    } catch (e) { watch.observer = null; }
+    try {
+      window.addEventListener('popstate', watch.onUrl);
+      window.addEventListener('hashchange', watch.onUrl);
+    } catch (e) {}
+    /* Polling fallback (0.5-1.5s band): catches URL changes and
+     * token fills that produce no observable mutation. */
+    watch.interval = setInterval(evaluate, Logic.HANDOVER_POLL_MS);
+    schedule();
+    return { ok: true };
+  }
+
   function takeSnapshot(taintUnknown) {
     state.snapshotId += 1;
     var snapshotId = state.snapshotId;
@@ -2688,6 +2934,7 @@
       /* Page summary withheld at the source on customer pages:
        * excerpt text would repeat the filled name/address/NID. */
       excerpt: customerDataPage ? '' : excerpt,
+      handover: collectHandoverProbe(),
       mutations: drainMutationSummary(),
       omitted: omitted
     };
@@ -3452,6 +3699,15 @@
       } catch (extErr) {
         sendResponse({ ok: false, error: 'extract-failed', rows: [] });
       }
+      return;
+    }
+    if (msg.type === 'handover-watch-start') {
+      sendResponse(startHandoverWatch(msg));
+      return;
+    }
+    if (msg.type === 'handover-watch-stop') {
+      stopHandoverWatch();
+      sendResponse({ ok: true });
       return;
     }
     if (msg.type === 'set-show-badges') {
