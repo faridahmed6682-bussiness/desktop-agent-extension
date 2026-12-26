@@ -28,7 +28,14 @@
     { key: 'gender', bn: 'লিঙ্গ', aliases: ['gender', 'sex', 'লিঙ্গ'] },
     { key: 'religion', bn: 'ধর্ম', aliases: ['religion', 'ধর্ম'] },
     { key: 'birthReg', bn: 'জন্ম নিবন্ধন নম্বর', aliases: ['birth registration', 'জন্ম নিবন্ধন'] },
-    { key: 'occupation', bn: 'পেশা', aliases: ['occupation', 'profession', 'পেশা'] }
+    { key: 'occupation', bn: 'পেশা', aliases: ['occupation', 'profession', 'পেশা'] },
+    { key: 'holding', bn: 'হোল্ডিং নম্বর', aliases: ['holding', 'holding no', 'holding number', 'হোল্ডিং', 'হোল্ডিং নম্বর', 'হোল্ডিং নং'] },
+    { key: 'khatian', bn: 'খতিয়ান নম্বর', aliases: ['khatian', 'khatian no', 'khatian number', 'খতিয়ান', 'খতিয়ান নম্বর', 'খতিয়ান নং'] },
+    { key: 'dag', bn: 'দাগ নম্বর', aliases: ['dag', 'dag no', 'dag number', 'plot no', 'দাগ', 'দাগ নম্বর', 'দাগ নং'] },
+    { key: 'mouza', bn: 'মৌজা / জেএল নং', aliases: ['mouza', 'mouja', 'মৌজা'] },
+    { key: 'jlNo', bn: 'জেএল নম্বর', aliases: ['jl', 'jl no', 'j.l. no', 'জেএল', 'জেএল নং', 'জে.এল. নং'] },
+    { key: 'circle', bn: 'সার্কেল / ভূমি অফিস', aliases: ['circle', 'land office', 'সার্কেল', 'ভূমি অফিস'] },
+    { key: 'union', bn: 'ইউনিয়ন / পৌরসভা', aliases: ['union', 'paurashava', 'municipality', 'ইউনিয়ন', 'পৌরসভা'] }
   ];
 
   /* Strong stop words always block. The bare word payment/পেমেন্ট is
@@ -44,7 +51,8 @@
    * merged into the fill at click time; keys listed here so profiles
    * save/load even before that module runs). */
   var GOV_PROFILE_KEYS = ['division', 'quota', 'marital', 'blood', 'permanentAddress', 'presentAddress',
-    'sscRoll', 'sscReg', 'sscBoard', 'sscYear', 'sscGpa', 'hscRoll', 'hscReg', 'hscBoard', 'hscYear', 'hscGpa'];
+    'sscRoll', 'sscReg', 'sscBoard', 'sscYear', 'sscGpa', 'hscRoll', 'hscReg', 'hscBoard', 'hscYear', 'hscGpa',
+    'holding', 'khatian', 'dag', 'mouza', 'jlNo', 'circle', 'union'];
 
   function longestAlias(text, fields) {
     var best = null, bestLen = 0, bestAt = -1;

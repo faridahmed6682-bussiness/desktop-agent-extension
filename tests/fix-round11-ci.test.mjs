@@ -41,7 +41,7 @@ test('CI: concurrency serialises per ref, cancels only PR runs', () => {
 
 test('CI: release tag pinned to the built commit via --target', () => {
   assert.match(ci,
-    /gh release create "\$TAG" "\$CHROME_ZIP" "\$FIREFOX_ZIP" "\$ANDROID_ZIP" "\$ANDROID_CRX" SHA256SUMS\.txt \\\n\s+--target "\$GITHUB_SHA" \\/,
+    /gh release create "\$TAG" "\$CHROME_ZIP" "\$FIREFOX_ZIP" SHA256SUMS\.txt \\\n\s+--target "\$GITHUB_SHA" \\/,
     'gh release create --target "$GITHUB_SHA"');
 });
 

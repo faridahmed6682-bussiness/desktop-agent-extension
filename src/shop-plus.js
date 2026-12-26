@@ -23,7 +23,14 @@
     { key: 'hscGpa', aliases: ['hsc gpa', 'hsc result'] },
     { key: 'birthReg', aliases: ['birth registration', 'জন্ম নিবন্ধন'] },
     { key: 'marital', aliases: ['marital status', 'বৈবাহিক অবস্থা'] },
-    { key: 'blood', aliases: ['blood group', 'রক্তের গ্রুপ'] }
+    { key: 'blood', aliases: ['blood group', 'রক্তের গ্রুপ'] },
+    { key: 'holding', aliases: ['holding', 'holding no', 'holding number', 'হোল্ডিং', 'হোল্ডিং নম্বর', 'হোল্ডিং নং'] },
+    { key: 'khatian', aliases: ['khatian', 'khatian no', 'khatian number', 'খতিয়ান', 'খতিয়ান নম্বর', 'খতিয়ান নং'] },
+    { key: 'dag', aliases: ['dag', 'dag no', 'dag number', 'plot no', 'দাগ', 'দাগ নম্বর', 'দাগ নং'] },
+    { key: 'mouza', aliases: ['mouza', 'mouja', 'মৌজা'] },
+    { key: 'jlNo', aliases: ['jl no', 'j.l. no', 'jl number', 'জেএল নং', 'জে.এল. নং'] },
+    { key: 'circle', aliases: ['circle', 'land office', 'সার্কেল', 'ভূমি অফিস'] },
+    { key: 'union', aliases: ['union', 'paurashava', 'municipality', 'ইউনিয়ন', 'পৌরসভা'] }
   ];
   function norm(s) { return String(s || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
   function matchGovField(desc) {

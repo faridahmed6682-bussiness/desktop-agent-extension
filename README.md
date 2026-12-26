@@ -4,14 +4,12 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/manifest-V3-green.svg)](#)
-[![Platforms](https://img.shields.io/badge/Chrome%20%7C%20Firefox%20%7C%20Lemur%20Android-informational.svg)](#ইনস্টল)
+[![Platforms](https://img.shields.io/badge/Chrome%20%7C%20Edge%20%7C%20Firefox-informational.svg)](#ইনস্টল)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-success.svg)](#গোপনীয়তা-ও-নিরাপত্তা)
 [![Keys](https://img.shields.io/badge/keys-your%20own%2C%20on%20device-orange.svg)](#চাবি-api-key-বসানো)
 
 বাংলায় নির্দেশ দিন, এজেন্ট আপনার খোলা পেজে ক্লিক / লেখা / স্ক্রল করে কাজটা করবে।
-একই কোড থেকে তিনটি বিল্ড হয়: **Chrome** (side panel), **Firefox** (desktop-এ
-sidebar, Android-এ পুরো ট্যাব) আর **Android Lemur/Quetta** (প্যানেল পুরো ট্যাবে খোলে — popup নয়,
-যাতে গোপন ধাপে পেজে ট্যাপ করলেও প্যানেল বন্ধ না হয়)।
+একই কোড থেকে ডেস্কটপের জন্য দুটি বিল্ড হয়: **Chrome / Edge** (side panel) এবং **Firefox Desktop** (sidebar; চাইলে পুরো ট্যাবেও খোলা যায়)।
 কোনো বিল্ড টুল বা npm প্যাকেজ লাগে না — শুধু vanilla JavaScript।
 **কোনো telemetry/analytics নেই**; ডিফল্ট অবস্থায় ডেভেলপারের সার্ভারে কিছু যায় না (ঐচ্ছিক ৬ অঙ্কের পেয়ারিং কোডে `x-nexus-pairing` এবং ঐচ্ছিক GitHub Device Flow সরাসরি যুক্ত করা যায়)।
 
@@ -61,11 +59,9 @@ sidebar, Android-এ পুরো ট্যাব) আর **Android Lemur/Quetta
   লক্ষ্য বোতাম/ঘরের মাঝখানে গিয়ে থামে, চারপাশে রিং দেখায়, ক্লিকে ঢেউ
   (ripple) ওঠে; কার্সরের গায়ে অবস্থা লেখা থাকে — যাচ্ছে… / ক্লিক /
   লিখছে… / অপেক্ষা…। দরকার হলে পেজ মসৃণভাবে স্ক্রল করে লক্ষ্যকে সামনে
-  আনে। কাজ শেষে বা **থামুন** চাপলে কার্সর লুকিয়ে যায়। ফোনে
+  আনে। কাজ শেষে বা **থামুন** চাপলে কার্সর লুকিয়ে যায়। সিস্টেমে
   "reduce motion" চালু থাকলে অ্যানিমেশন ছাড়াই সরাসরি যাবে। কার্সরটা
   পেজের কোনো ক্লিক আটকায় না, আর মডেলের দেখা তালিকাতেও আসে না।
-  (Galaxy A07-এর Firefox-এ এই কার্সর এখনো ফোনে পরীক্ষা করা হয়নি —
-  ফোনে প্রমাণ বাকি।)
 
 পারে না / করবে না:
 
@@ -127,8 +123,8 @@ sidebar, Android-এ পুরো ট্যাব) আর **Android Lemur/Quetta
   run-এর lease থাকা অবস্থায় নতুন run আটকে জানিয়ে দেবে, যাতে দুটি
   এজেন্ট একই পেজে একসাথে ক্লিক না করে। কাজ শেষ হলে বা **থামুন** চাপলে
   lease ছেড়ে দেওয়া হয়, তারপর আবার শুরু করা যায়।
-- Firefox-এ Chrome-এর debugger/CDP বা sidePanel নেই; Firefox Android-এ
-  sidebar নেই — তাই সেখানে প্যানেল পুরো ট্যাব হিসেবে খোলে। এটাই সঠিক পথ।
+- Firefox-এ Chrome-এর debugger/CDP বা sidePanel নেই — তাই সেখানে
+  sidebar ব্যবহার হয় (চাইলে পুরো ট্যাবেও খোলা যায়)।
 
 সীমা: একবারে সর্বোচ্চ ধাপ সাধারণত **২০** (সেটিংসে ৫–৪০), মোট সময় ৫ মিনিট,
 এক পেজে সর্বোচ্চ ১০০টি উপাদান মডেলকে দেখানো হয়। ফ্রি লেনে rate limit আসতে
@@ -236,8 +232,7 @@ Google-এর কাছেই যায়, লগে কখনো দেখা�
 নিলে ছাড়াই আবার চেষ্টা হয় — তখন মডেল মুখে উত্তর দেবে, কিন্তু
 কথা নির্দেশের ঘরে নিজে থেকে বসবে না (প্যানেলে জানিয়ে দেওয়া
 হয়)। সীমা: Live-এর quota প্রতিটি চাবি/প্রজেক্টের নিজের — সব
-চাবি একই প্রজেক্টের হলে quota একসঙ্গেই শেষ হতে পারে; ফোনে
-(Lemur/Firefox Android) এখনো পরীক্ষা হয়নি।
+চাবি একই প্রজেক্টের হলে quota একসঙ্গেই শেষ হতে পারে।
 
 **Mini overlay bubble:** কাজ চলার সময় পেজের নিচে-ডানে ছোট ভাসমান
 প্যানেল থাকে — গুটিয়ে রাখলে শুধু গোল **bubble**, খুললে live ধাপের
@@ -253,10 +248,6 @@ Google-এর কাছেই যায়, লগে কখনো দেখা�
 চলে; টানার পরের click-এ bubble নিজে থেকে খুলে যাবে না)। Overlay
 পেজের ক্লিক আটকায় না (শুধু নিজের ছোট বোতামগুলোই ট্যাপ নেয়), আর
 মডেলের দেখা তালিকা/নিরাপত্তা scan-এও আসে না।
-
-উপরের সবকটাই (restricted পেজ থেকে নতুন ট্যাব, `bn-BD` ভয়েস, mini
-overlay bubble/Stop/drag, auto-switch) ফোনে — বিশেষ করে Galaxy
-A07-এর Lemur/Firefox-এ — **এখনো পরীক্ষা করা হয়নি; phone proof owed**।
 
 ## চাবি (API key) বসানো
 
@@ -298,7 +289,7 @@ A07-এর Lemur/Firefox-এ — **এখনো পরীক্ষা করা 
 **https:// হতেই হবে** (শুধু নিজের কম্পিউটারের `localhost`-এ পরীক্ষার জন্য
 http চলবে); http ঠিকানায় চাবি পাঠানো হবে না।
 
-### Gemini Live প্রিসেট ও চাবি ঘূর্ণন (বাস্তবায়িত, ফোনে প্রমাণ বাকি)
+### Gemini Live প্রিসেট ও চাবি ঘূর্ণন (বাস্তবায়িত)
 
 Gemini Live **বাস্তবায়িত** — উপরের "Gemini Live ভয়েস" অংশেই
 এর আচরণ লেখা আছে (একটাই বর্ণনা, দুই জায়গায় দুই রকম নয়)।
@@ -313,9 +304,7 @@ bulk Gemini চাবিগুলোই ব্যবহার করে: এক�
 সাধারণ ভয়েস (`bn-BD`)। কোটা আপনার নিজের Gemini অ্যাকাউন্টেরই
 — ফ্রি সীমা প্রোভাইডারের নিয়মে বদলাতে পারে, ড্যাশবোর্ডে দেখে
 নিন। চাবি শুধু এই ডিভাইসের `storage.local`-এ থাকে, লগে
-দেখানো হয় না, আর **চ্যাটে চাবি পাঠাবেন না**। ফোনে
-(Lemur/Firefox Android) Live এখনো পরীক্ষা করা হয়নি
-(**phone proof owed**)।
+দেখানো হয় না, আর **চ্যাটে চাবি পাঠাবেন না**।
 
 ## গোপনীয়তা ও নিরাপত্তা
 
@@ -338,39 +327,13 @@ bulk Gemini চাবিগুলোই ব্যবহার করে: এক�
 
 লক্ষ্য (target — মাপা ফল নয়): লোকাল কমান্ড **০.২–০.৫ সেকেন্ড**,
 মডেল ধাপ **০.৭–১.৮ সেকেন্ড**। আসল সময় প্রোভাইডার, নেটওয়ার্ক, পেজ ও
-ফোনের ওপর নির্ভর করে; কোনো গ্যারান্টি নেই — লগের p50/p95-ই আসল হিসাব। প্রতি ধাপে সময়ের হিসাব (ms) ও শেষে p50/p95 লগে
+কম্পিউটারের ওপর নির্ভর করে; কোনো গ্যারান্টি নেই — লগের p50/p95-ই আসল হিসাব। প্রতি ধাপে সময়ের হিসাব (ms) ও শেষে p50/p95 লগে
 দেখায়। Batch action ও hedged request v1-এ নেই (কারণ নিচে); vision-ও
 পরে — DOM-এ কিছু না পেলে এজেন্ট ask দেবে।
 
 ## ইনস্টল
 
-### Android — Lemur Browser (প্রথম পছন্দ, ফোনে প্রমাণ বাকি)
-
-1. Play Store থেকে **Lemur Browser** ইনস্টল করুন।
-2. Release থেকে `desktop-agent-extension-android-lemur-v1.0.<run>.crx`
-   (packed .crx) অথবা একই নামের `.zip` Downloads-এ নামান (unzip নয়)।
-3. Lemur → **▦ Extensions** → **Developer mode ON** → **+** →
-   **from .crx** (বা zip হলে **from .zip**) → ফাইল বেছে **Add**।
-   Site access চাইলে **On all sites**।
-4. আগে কাজের পেজ খুলুন, তারপর Extensions থেকে Browser Agent খুলুন —
-   প্যানেল **পুরো ট্যাবে** খুলবে (popup নয়), তাই পাসওয়ার্ড/OTP ধাপে
-   পেজের ট্যাবে গিয়ে নিজে করে প্যানেল ট্যাবে ফিরে **আবার শুরু** চাপা
-   যাবে। সেটিংসে প্রোভাইডারের ঘরে একসাথে অনেক API চাবি (bulk — প্রতি
-   লাইনে একটি) বসিয়ে **সেভ করুন** → **সব চাবি পরীক্ষা করুন**।
-
-**.crx নিয়ে সতর্কতা:** প্রতিটি রিলিজের .crx নতুন (ephemeral) চাবি দিয়ে
-CI-তে সাইন হয়, তাই প্রতিবার extension ID বদলে যায় — auto-update বা
-আগের সেটিংস/চাবি বয়ে আসার গ্যারান্টি নেই; নতুন .crx বসানোর আগে পুরনো
-Browser Agent সরিয়ে নিন। .zip পথেও একই সীমা। **Kiwi Browser-এ এই
-.crx বসাবেন না** — Kiwi জানুয়ারি ২০২৫-এ archived, পুরনো Chromium,
-নিরাপত্তা ঝুঁকি।
-
-Quetta Browser-এ একই .crx/.zip fallback হিসেবে চলার কথা। **Kiwi Browser
-ব্যবহার করবেন না** — জানুয়ারি ২০২৫-এ archived, পুরনো Chromium।
-Firefox Android signed XPI পথ পাশাপাশি আছে (নিচে)। সব ফোন পথেই
-**phone proof owed** — ফোনে পরীক্ষা এখনো বাকি।
-
-### Desktop Chrome-এ ইনস্টল (load unpacked)
+### Desktop Chrome / Edge-এ ইনস্টল (load unpacked)
 
 দুটি পথ — যেকোনো একটি:
 
@@ -390,15 +353,15 @@ mode** চালু করুন → **Load unpacked** → ফোল্ডার
 মনে রাখুন: load unpacked শুধু নিজের পরীক্ষার জন্য; Chrome Web Store-এ না
 দিলে অন্যের Chrome-এ স্থায়ীভাবে বসানো যাবে না।
 
-## Firefox Android-এ ইনস্টল — আসল অবস্থা
+## Firefox Desktop-এ ইনস্টল — আসল অবস্থা
 
-Firefox Android-এ স্থায়ী ইনস্টলের জন্য **AMO (addons.mozilla.org) থেকে
+Firefox Desktop-এ স্থায়ী ইনস্টলের জন্য **AMO (addons.mozilla.org) থেকে
 signed XPI** লাগবেই। unsigned ফাইল স্থায়ীভাবে বসবে না। পথ:
 
 1. AMO-তে developer account খুলে এক্সটেনশন **unlisted** (self-distribution)
    হিসেবে জমা দিন — দোকানে তালিকাভুক্ত হবে না, শুধু সাইন হয়ে ফিরবে।
 2. প্রতিটি signed বিল্ডে **version বাড়াতে হবে** (একই version আবার সাইন
-   হবে না)। manifest-এ `gecko_android` আর data collection
+   হবে না)। manifest-এ `gecko` (`140.0+`) আর data collection
    (required: `websiteContent`, `browsingActivity`, `websiteActivity`,
    `searchTerms`, `authenticationInfo`, `personallyIdentifyingInfo`
    — দোকানের কাস্টমার/স্ক্যান/ছবির জন্য; ভয়েসের জন্য optional:
@@ -410,16 +373,7 @@ signed XPI** লাগবেই। unsigned ফাইল স্থায়ী�
    [privacy policy](docs/privacy-policy.md) §৩-তে। Release-এর
    `desktop-agent-extension-firefox-unsigned-v1.0.<run>.zip` হলো
    **unsigned** AMO-জমার প্যাকেজ — সরাসরি ইনস্টল হবে না।
-3. signed `.xpi` GitHub Release-এ রাখুন, ফোনে সেটা ডাউনলোড করুন।
-4. ফোনে Firefox খুলুন → **⋮ → Settings → About Firefox** → Firefox লোগোতে
-   **৫ বার** চাপ দিন (debug মেনু চালু হবে)।
-5. **Settings → Install Extension from File** → ডাউনলোড করা `.xpi` বেছে নিন
-   → **Add**।
-6. ব্যবহার: আগে যে পেজে কাজ করাবেন সেই পেজটা খুলুন, তারপর **⋮ →
-   Add-ons → Browser Agent** — প্যানেল পুরো ট্যাব হিসেবে খুলবে (Android-এ
-   sidebar নেই)। প্যানেলের উপরে কাজের ট্যাবের সাইট ও শিরোনাম দেখানো হবে,
-   সেই ট্যাবেই পুরো কাজ হবে। **Firefox Android-এ এই প্যানেল এখনো ফোনে
-   পরীক্ষা করা হয়নি (not phone-proven)** — Galaxy A07-তে প্রমাণ বাকি।
+3. signed `.xpi` ডাউনলোড করে Firefox Desktop-এ ইনস্টল করুন।
 
 Desktop Firefox-এ পরীক্ষার জন্য `about:debugging` → **Load Temporary
 Add-on** → `dist/firefox/manifest.json` — তবে এটা temporary, ব্রাউজার বন্ধ
@@ -429,7 +383,7 @@ Add-on** → `dist/firefox/manifest.json` — তবে এটা temporary, ব
 
 ```sh
 node --test tests/*.test.mjs   # unit test (node:test, কোনো dependency নেই)
-node build.mjs       # dist/chrome + dist/firefox + dist/android
+node build.mjs       # dist/chrome + dist/firefox
 ```
 
 CI (`.github/workflows/ci.yml`): test + build + secret-pattern gate
@@ -452,10 +406,7 @@ upload-artifact/download-artifact) log tee করা যায় না বল�
 `v1.0.<run>`, manifest version `1.0.<run>`, asset
 `desktop-agent-extension-chrome-v1.0.<run>.zip`,
 `desktop-agent-extension-firefox-unsigned-v1.0.<run>.zip` (unsigned,
-AMO-তে সাইন করাতে হবে),
-`desktop-agent-extension-android-lemur-v1.0.<run>.zip`,
-`desktop-agent-extension-android-lemur-v1.0.<run>.crx` (packed, Lemur
-import-এর জন্য; ephemeral সাইনিং চাবি — প্রতিবার ID বদলায়) ও
+AMO-তে সাইন করাতে হবে) ও
 `SHA256SUMS.txt` (সব asset-এর checksum)। Version: `1.0.<run>` —
 patch অংশটাই CI run number (semver-ধাঁচের, প্রতিটি রিলিজে বাড়ে)। একই Release আবার তৈরি/overwrite করা হয় না —
 থাকলে CI জোরে fail করে। একই run আবার চালালে (re-run) run number একই
@@ -472,8 +423,8 @@ stale-ref যাচাই, লেন/চাবি failover, লোকাল ক�
 
 ## ডকুমেন্টেশন
 
-- [ইনস্টল গাইড](docs/install-guide.md) — Lemur (.crx/.zip), Firefox
-  Android, Chrome, Firefox desktop ধাপে ধাপে।
+- [ইনস্টল গাইড](docs/install-guide.md) — ডেস্কটপ Chrome, Edge ও
+  Firefox ধাপে ধাপে।
 - [গোপনীয়তা নীতি](docs/privacy-policy.md) ·
   [Listing লেখা (single source)](docs/listing-text.md) ·
   [Store listing খসড়া](docs/store-listing.md)
@@ -500,10 +451,10 @@ stale-ref যাচাই, লেন/চাবি failover, লোকাল ক�
 |---|---|
 | Text-DOM, নম্বর দেওয়া উপাদান (Page Agent ধাঁচ) | **v1** — snapshot-এ `[ref]` নম্বরসহ উপাদান |
 | Indexed elements + ছোট typed action vocab + history (browser-use ধাঁচ) | **v1** — click/type/scroll/navigate/back/wait/done/ask, ধাপের ইতিহাস |
-| Observe → confirm → cache → self-heal route replay (Stagehand ধাঁচ) | **v1 (সীমিত)** — observe/confirm + সীমিত route cache/replay (শুধু পরিষ্কার navigate/scroll/back/wait ও সাধারণ ক্লিক; query/credential-সহ URL, টাইপ/গোপন/ঝুঁকির ধাপ কখনো নয়), শুধু যাচাই-সফল (verified) route-ই cache হয়, replay-তে প্রতি ধাপ যাচাই, মিল না হলে cache বাতিল করে মডেল (self-heal); ফোনে প্রমাণ বাকি |
+| Observe → confirm → cache → self-heal route replay (Stagehand ধাঁচ) | **v1 (সীমিত)** — observe/confirm + সীমিত route cache/replay (শুধু পরিষ্কার navigate/scroll/back/wait ও সাধারণ ক্লিক; query/credential-সহ URL, টাইপ/গোপন/ঝুঁকির ধাপ কখনো নয়), শুধু যাচাই-সফল (verified) route-ই cache হয়, replay-তে প্রতি ধাপ যাচাই, মিল না হলে cache বাতিল করে মডেল (self-heal) |
 | Ask / per-site Allow-Ask-Block / ref expiry / pre-action visible-enabled যাচাই (Nanobrowser ধাঁচ) | **v1** |
 | Role/name/ref snapshot + stale-ref error + post-action verify (Playwright ধাঁচ) | **v1** — mismatch হলে stale, কাজের পর change যাচাই |
-| Numbered badge overlay + visible smooth cursor (Vimium ধাঁচ) | **v1** — নম্বর-ব্যাজ ও কার্সর দুটোই (ফোনে প্রমাণ বাকি) |
+| Numbered badge overlay + visible smooth cursor (Vimium ধাঁচ) | **v1** — নম্বর-ব্যাজ ও কার্সর দুটোই |
 | Phone/OTP/card redaction (Stelee ধাঁচ) | **v1** |
 | Loop detection + step cap + DOM truncation | **v1** — ৩ বার একই কাজে থামে, ধাপ ৫–৪০, ১০০ উপাদান/সীমিত লেখা |
 | Multi-lane + multi-key failover | **v1** — 429/401-এ পরের চাবি, তারপর পরের প্রোভাইডার |

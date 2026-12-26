@@ -496,6 +496,304 @@ if (typeof globalThis !== 'undefined') {
         });
         return true;
       }
+      if (msg.type === 'cdp-status' || msg.type === 'cdp-attach' || msg.type === 'cdp-detach' ||
+          msg.type === 'cdp-mouse-click' || msg.type === 'cdp-insert-text' ||
+          msg.type === 'cdp-dispatch-key' || msg.type === 'cdp-handle-dialog' ||
+          msg.type === 'cdp-get-diagnostics' || msg.type === 'cdp-get-ax-tree' ||
+          msg.type === 'cdp-list-frames' || msg.type === 'cdp-set-file-path') {
+        if (!sender.url || !/^((chrome|moz|chrome-extension|moz-extension):|extension:)/.test(sender.url)) {
+          sendResponse({ ok: false, error: 'panel-only' });
+          return;
+        }
+        var cdpAvailable = !!(api.debugger && typeof api.debugger.attach === 'function' &&
+          typeof api.debugger.sendCommand === 'function' && typeof api.debugger.detach === 'function');
+        if (!cdpAvailable || !api.permissions || typeof api.permissions.contains !== 'function') {
+          sendResponse({ ok: false, supported: false, granted: false, error: 'cdp-unsupported' });
+          return;
+        }
+        if (!globalThis.__baCdpInit) {
+          globalThis.__baCdpInit = true;
+          globalThis.__baCdpDiag = {};
+          var getCdpDiag = function (tid) {
+            if (!globalThis.__baCdpDiag[tid]) {
+              globalThis.__baCdpDiag[tid] = { dialogs: [], consoleErrors: [], networkErrors: [] };
+            }
+            return globalThis.__baCdpDiag[tid];
+          };
+          var stripUrlQuery = function (rawUrl) {
+            try {
+              var u = new URL(String(rawUrl || ''));
+              return u.origin + u.pathname;
+            } catch (e) { return ''; }
+          };
+          if (api.debugger.onEvent && typeof api.debugger.onEvent.addListener === 'function') {
+            api.debugger.onEvent.addListener(function (source, method, params) {
+              var tid = source && typeof source.tabId === 'number' ? source.tabId : null;
+              if (tid == null) return;
+              var d = getCdpDiag(tid);
+              params = params || {};
+              if (method === 'Page.javascriptDialogOpening') {
+                d.dialogs.push({
+                  type: String(params.type || 'alert').slice(0, 20),
+                  message: String(params.message || '').slice(0, 220),
+                  url: stripUrlQuery(params.url),
+                  ts: Date.now()
+                });
+                if (d.dialogs.length > 3) d.dialogs.shift();
+              } else if (method === 'Runtime.exceptionThrown') {
+                var ex = params.exceptionDetails || {};
+                var txt = (ex.exception && ex.exception.description) || ex.text || 'JS exception';
+                d.consoleErrors.push({ text: String(txt).slice(0, 200), ts: Date.now() });
+                if (d.consoleErrors.length > 8) d.consoleErrors.shift();
+              } else if (method === 'Log.entryAdded' && params.entry && params.entry.level === 'error') {
+                d.consoleErrors.push({
+                  text: String(params.entry.text || 'Log error').slice(0, 200),
+                  ts: Date.now()
+                });
+                if (d.consoleErrors.length > 8) d.consoleErrors.shift();
+              } else if (method === 'Network.responseReceived' && params.response && params.response.status >= 400) {
+                d.networkErrors.push({
+                  url: stripUrlQuery(params.response.url),
+                  status: Number(params.response.status) || 0,
+                  type: String(params.type || '').slice(0, 24),
+                  ts: Date.now()
+                });
+                if (d.networkErrors.length > 8) d.networkErrors.shift();
+              } else if (method === 'Network.loadingFailed' && params.errorText && params.canceled !== true) {
+                d.networkErrors.push({
+                  url: '',
+                  status: 0,
+                  errorText: String(params.errorText || 'failed').slice(0, 80),
+                  type: String(params.type || '').slice(0, 24),
+                  ts: Date.now()
+                });
+                if (d.networkErrors.length > 8) d.networkErrors.shift();
+              }
+            });
+          }
+          if (api.debugger.onDetach && typeof api.debugger.onDetach.addListener === 'function') {
+            api.debugger.onDetach.addListener(function (source) {
+              var tid = source && typeof source.tabId === 'number' ? source.tabId : null;
+              if (tid != null && globalThis.__baCdpDiag) delete globalThis.__baCdpDiag[tid];
+            });
+          }
+        }
+        var ensureCdpTab = function (tabId) {
+          if (typeof tabId !== 'number' || !api.tabs || typeof api.tabs.get !== 'function') {
+            return Promise.reject(new Error('bad-tab'));
+          }
+          return Promise.resolve(api.tabs.get(tabId)).then(function (t) {
+            if (!t || typeof t.url !== 'string' || !/^https?:\/\//i.test(t.url)) {
+              throw new Error('restricted-tab');
+            }
+            return t;
+          });
+        };
+        if (msg.type === 'cdp-detach') {
+          var dId = typeof msg.tabId === 'number' ? msg.tabId : null;
+          if (dId == null) { sendResponse({ ok: true, detached: false }); return; }
+          if (globalThis.__baCdpDiag) delete globalThis.__baCdpDiag[dId];
+          Promise.resolve(api.debugger.detach({ tabId: dId }))
+            .then(function () { sendResponse({ ok: true, detached: true }); })
+            .catch(function () { sendResponse({ ok: true, detached: false }); });
+          return true;
+        }
+        Promise.resolve(api.permissions.contains({ permissions: ['debugger'] })).then(function (granted) {
+          if (msg.type === 'cdp-status') {
+            sendResponse({ ok: true, supported: true, granted: !!granted });
+            return;
+          }
+          if (!granted) {
+            sendResponse({ ok: false, supported: true, granted: false, error: 'permission-required' });
+            return;
+          }
+          var tId = typeof msg.tabId === 'number' ? msg.tabId : null;
+          return ensureCdpTab(tId).then(function () {
+            var target = { tabId: tId };
+            var diagStore = (globalThis.__baCdpDiag && globalThis.__baCdpDiag[tId]) || null;
+            if (msg.type === 'cdp-attach') {
+              return Promise.resolve(api.debugger.attach(target, '1.3'))
+                .catch(function (err) {
+                  var m = String(err && err.message || err);
+                  if (!/already attached/i.test(m)) throw err;
+                })
+                .then(function () {
+                  if (!globalThis.__baCdpDiag) globalThis.__baCdpDiag = {};
+                  if (!globalThis.__baCdpDiag[tId]) {
+                    globalThis.__baCdpDiag[tId] = { dialogs: [], consoleErrors: [], networkErrors: [] };
+                  }
+                  return Promise.all([
+                    Promise.resolve(api.debugger.sendCommand(target, 'Page.enable')).catch(function () {}),
+                    Promise.resolve(api.debugger.sendCommand(target, 'Runtime.enable')).catch(function () {}),
+                    Promise.resolve(api.debugger.sendCommand(target, 'Network.enable')).catch(function () {}),
+                    Promise.resolve(api.debugger.sendCommand(target, 'Log.enable')).catch(function () {})
+                  ]);
+                })
+                .then(function () { sendResponse({ ok: true, attached: true }); })
+                .catch(function () { sendResponse({ ok: false, error: 'attach-failed' }); });
+            }
+            if (msg.type === 'cdp-mouse-click') {
+              var x = Number(msg.x), y = Number(msg.y);
+              if (!isFinite(x) || !isFinite(y) || x < 0 || y < 0 || x > 20000 || y > 20000) {
+                sendResponse({ ok: false, error: 'bad-coords' });
+                return;
+              }
+              return Promise.resolve(api.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+                type: 'mouseMoved', x: Math.round(x), y: Math.round(y), button: 'none'
+              })).then(function () {
+                return api.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+                  type: 'mousePressed', x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1
+                });
+              }).then(function () {
+                return api.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+                  type: 'mouseReleased', x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1
+                });
+              }).then(function () {
+                sendResponse({ ok: true });
+              }).catch(function () {
+                sendResponse({ ok: false, error: 'cdp-click-failed' });
+              });
+            }
+            if (msg.type === 'cdp-insert-text') {
+              var text = typeof msg.text === 'string' ? msg.text.slice(0, 2000) : '';
+              if (!text) { sendResponse({ ok: false, error: 'empty-text' }); return; }
+              return Promise.resolve(api.debugger.sendCommand(target, 'Input.insertText', { text: text }))
+                .then(function () { sendResponse({ ok: true }); })
+                .catch(function () { sendResponse({ ok: false, error: 'cdp-text-failed' }); });
+            }
+            if (msg.type === 'cdp-dispatch-key') {
+              var CDP_KEYS = {
+                enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+                tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
+                escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+                arrowdown: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+                arrowup: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
+                arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
+                arrowright: { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 },
+                backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
+                delete: { key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 },
+                ' ': { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+                space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+                home: { key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 },
+                end: { key: 'End', code: 'End', windowsVirtualKeyCode: 35 },
+                pagedown: { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 },
+                pageup: { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 }
+              };
+              var kSpec = CDP_KEYS[String(msg.key || '').trim().toLowerCase()];
+              if (!kSpec) { sendResponse({ ok: false, error: 'bad-key' }); return; }
+              return Promise.resolve(api.debugger.sendCommand(target, 'Input.dispatchKeyEvent', Object.assign({ type: 'keyDown' }, kSpec)))
+                .then(function () {
+                  return api.debugger.sendCommand(target, 'Input.dispatchKeyEvent', {
+                    type: 'keyUp', key: kSpec.key, code: kSpec.code, windowsVirtualKeyCode: kSpec.windowsVirtualKeyCode
+                  });
+                })
+                .then(function () { sendResponse({ ok: true, key: kSpec.key }); })
+                .catch(function () { sendResponse({ ok: false, error: 'cdp-key-failed' }); });
+            }
+            if (msg.type === 'cdp-handle-dialog') {
+              var wantAccept = msg.accept === true;
+              if (wantAccept && msg.dialogType !== 'alert' && msg.confirmed !== true) {
+                sendResponse({ ok: false, error: 'dialog-confirm-required' });
+                return;
+              }
+              return Promise.resolve(api.debugger.sendCommand(target, 'Page.handleJavaScriptDialog', {
+                accept: wantAccept,
+                promptText: typeof msg.promptText === 'string' ? msg.promptText.slice(0, 200) : ''
+              })).then(function () {
+                if (diagStore) diagStore.dialogs = [];
+                sendResponse({ ok: true });
+              }).catch(function () {
+                sendResponse({ ok: false, error: 'cdp-dialog-failed' });
+              });
+            }
+            if (msg.type === 'cdp-get-diagnostics') {
+              var outDiag = diagStore ? {
+                dialogs: diagStore.dialogs.slice(),
+                consoleErrors: diagStore.consoleErrors.slice(),
+                networkErrors: diagStore.networkErrors.slice()
+              } : { dialogs: [], consoleErrors: [], networkErrors: [] };
+              if (diagStore && msg.clear !== false) {
+                diagStore.consoleErrors = [];
+                diagStore.networkErrors = [];
+                /* Keep dialogs until handled explicitly so confirm() isn't lost */
+              }
+              sendResponse({ ok: true, diagnostics: outDiag });
+              return;
+            }
+            if (msg.type === 'cdp-get-ax-tree') {
+              return Promise.resolve(api.debugger.sendCommand(target, 'Accessibility.getFullAXTree', { depth: 6 }))
+                .then(function (res) {
+                  var nodes = (res && Array.isArray(res.nodes)) ? res.nodes : [];
+                  var INTERACTIVE = { button: 1, link: 1, textbox: 1, searchbox: 1, combobox: 1, listbox: 1, option: 1, checkbox: 1, radio: 1, tab: 1, menuitem: 1, switch: 1, heading: 1, alert: 1 };
+                  var lines = [];
+                  for (var ni = 0; ni < nodes.length && lines.length < 45; ni++) {
+                    var n = nodes[ni];
+                    if (!n || n.ignored) continue;
+                    var role = (n.role && n.role.value ? String(n.role.value) : '').toLowerCase();
+                    if (!INTERACTIVE[role]) continue;
+                    var name = n.name && n.name.value ? String(n.name.value).replace(/\s+/g, ' ').trim().slice(0, 70) : '';
+                    if (!name) continue;
+                    if (/(password|passcode|otp|pin|cvv|card number)/i.test(name)) continue;
+                    lines.push('- ' + role + ' "' + name + '"');
+                  }
+                  sendResponse({ ok: true, axText: lines.join('\n') });
+                })
+                .catch(function () { sendResponse({ ok: false, error: 'cdp-ax-failed' }); });
+            }
+            if (msg.type === 'cdp-list-frames') {
+              return Promise.resolve(api.debugger.sendCommand(target, 'Page.getFrameTree'))
+                .then(function (res) {
+                  var frames = [];
+                  var walkTree = function (ft, depth) {
+                    if (!ft || !ft.frame || frames.length >= 15 || depth > 4) return;
+                    if (depth > 0 && ft.frame.url) {
+                      try {
+                        var fu = new URL(ft.frame.url);
+                        frames.push({ origin: fu.origin, name: String(ft.frame.name || '').slice(0, 40) });
+                      } catch (e) {}
+                    }
+                    (ft.childFrames || []).forEach(function (ch) { walkTree(ch, depth + 1); });
+                  };
+                  walkTree(res && res.frameTree, 0);
+                  sendResponse({ ok: true, frames: frames });
+                })
+                .catch(function () { sendResponse({ ok: false, error: 'cdp-frames-failed' }); });
+            }
+            if (msg.type === 'cdp-set-file-path') {
+              if (msg.confirmed !== true || typeof msg.selector !== 'string' || !msg.selector.trim() ||
+                  !Array.isArray(msg.files) || !msg.files.length || msg.files.length > 5) {
+                sendResponse({ ok: false, error: 'file-confirm-required' });
+                return;
+              }
+              var safeFiles = msg.files.filter(function (f) {
+                return typeof f === 'string' && f.trim().length > 0 && f.indexOf('\0') === -1;
+              });
+              if (!safeFiles.length) { sendResponse({ ok: false, error: 'bad-files' }); return; }
+              return Promise.resolve(api.debugger.sendCommand(target, 'DOM.getDocument', { depth: 1 }))
+                .then(function (doc) {
+                  return api.debugger.sendCommand(target, 'DOM.querySelector', {
+                    nodeId: doc.root.nodeId,
+                    selector: msg.selector.slice(0, 200)
+                  });
+                })
+                .then(function (q) {
+                  if (!q || !q.nodeId) throw new Error('file-input-not-found');
+                  return api.debugger.sendCommand(target, 'DOM.setFileInputFiles', {
+                    nodeId: q.nodeId,
+                    files: safeFiles
+                  });
+                })
+                .then(function () { sendResponse({ ok: true, count: safeFiles.length }); })
+                .catch(function () { sendResponse({ ok: false, error: 'cdp-file-failed' }); });
+            }
+          }).catch(function () {
+            sendResponse({ ok: false, error: 'restricted-tab' });
+          });
+        }).catch(function () {
+          sendResponse({ ok: false, error: 'permission-check-failed' });
+        });
+        return true;
+      }
       if (msg.type === 'capture-visible-tab') {
         /* Reject content-script callers; only the extension panel may request a capture. */
         if (!sender.url || !/^((chrome|moz|chrome-extension|moz-extension):|extension:)/.test(sender.url)) {

@@ -168,10 +168,10 @@ asset names always agree).
   web-ext was absent from the runner). Every CI step captures its
   output to a log and the failure job summary shows the exact
   failing error lines plus each log's tail (test/build/secret/lint/
-  zip/crx/sha256, and release.log in the release job). Build asserts
+  zip/sha256, and release.log in the release job). Build asserts
   every manifest version equals `1.0.<run_number>`; packaging and
   the release job verify all assets (chrome zip, firefox-unsigned
-  zip, android-lemur zip + .crx, `SHA256SUMS.txt`) exist, are
+  zip, `SHA256SUMS.txt`) exist, are
   non-empty and match `sha256sum -c` before publishing. A re-run
   keeps the same run number/version, so it refuses to overwrite the
   existing release — a new push bumps the version.
@@ -228,8 +228,7 @@ asset names always agree).
   reject transcription fields are retried once without them (task
   box then stays manual, said in the panel). Pure helpers
   (`liveFailoverPlan`, `nextLiveAttempt`, `classifyLiveError`, PCM,
-  message shapes) unit-tested with mocks, no real socket. Not yet
-  phone-proven (Lemur/Firefox Android mic + AudioContext untested).
+  message shapes) unit-tested with mocks, no real socket.
 - Restricted-page handling: on a browser store/system (restricted)
   tab the agent explains in Bengali without injecting or calling a
   model; a local open command such as "ফেসবুক চালাও" from such a
@@ -251,9 +250,8 @@ asset names always agree).
   (pointer events, touch included; a drag does not trigger the
   expand click). It never blocks page clicks outside its own
   controls and is excluded from the snapshot/safety scan.
-- Phone proof owed: restricted-page new-tab flow, `bn-BD` voice,
-  mini overlay bubble/Stop/drag, work-tab auto-switch and Gemini
-  Live are not yet verified on a phone (Galaxy A07 Lemur/Firefox).
+- Desktop-only focus: mobile build target, separate package
+  script, and mobile manifest settings removed.
 - Docs/AMO honesty: privacy policy, listing, install guide and
   reviewer notes now disclose voice data flows (Gemini Live mic
   audio to Google over `wss://generativelanguage.googleapis.com`;
@@ -266,13 +264,6 @@ asset names always agree).
   `permissions.request({ data_collection: [...] })` /
   `permissions.getAll()` gate before mic/Live, else `required`.
   Manifest change needed before AMO submission.
-- Android Lemur/Quetta variant (`dist/android`, no sidePanel, panel
-  opens as a full tab — no action popup, so secret-step
-  pause/resume survives tapping the page), CI assets
-  `browser-agent-extension-android-lemur-*.zip` and packed
-  `browser-agent-extension-android-lemur-*.crx` (CRX3, ephemeral CI
-  signing key: extension ID changes every release, no update
-  continuity) and `SHA256SUMS.txt` release checksums.
 - Bulk API keys per provider: paste box (line/comma/space), dedupe,
   masked count + last-4, test-all (sequential `GET /models`), clear
   per provider, 429/401 rotation across keys then providers.
@@ -378,8 +369,7 @@ asset names always agree).
   visibility walks all ancestors (clip-path, scaleX(0) collapse);
   bounded snapshot scan, interruptible wait, badge listener
   cleanup, `java\tscript:` destinations blocked.
-- CI: release job defines the Android zip/.crx assets; secret gate
-  runs before tests with private-key/AKIA/JWT/Bearer patterns.
+- CI: secret gate runs before tests with private-key/AKIA/JWT/Bearer patterns.
 - Stop/deadline honoured inside execute (no click/type after stop),
   double-start guard, tab/card timeouts, bounded safety scan.
 - Expanded secret/consequential detection and leakage redaction
@@ -393,7 +383,7 @@ asset names always agree).
 ## [1.0.0] - 2026-12-25
 
 ### Added
-- First release: Chrome side panel + Firefox sidebar/Android tab,
+- First release: Chrome side panel + Firefox sidebar,
   Bengali UI, numbered badges, visible cursor, safety pause-resume,
   confirmation cards, per-site Allow/Ask/Block, multi-lane failover.
 

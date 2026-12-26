@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
-const SHARED_FILES = ['logic.js', 'content.js', 'background.js', 'panel.html', 'panel.css', 'panel.js', 'nexus-client.js', 'github-client.js', 'editor.js', 'hybrid-builder.js', 'shop.js', 'scan.js', 'photoclear.js', 'shop-plus.js', 'pdf-lib.min.js', 'pdf-lib.LICENSE.md'];
+const SHARED_FILES = ['logic.js', 'content.js', 'background.js', 'panel.html', 'panel.css', 'panel.js', 'nexus-client.js', 'github-client.js', 'editor.js', 'hybrid-builder.js', 'shop.js', 'scan.js', 'photoclear.js', 'shop-plus.js', 'skills-catalog.js', 'playbooks.js', 'pdf-lib.min.js', 'pdf-lib.LICENSE.md'];
 
 function baseManifest(version) {
   return {
@@ -32,22 +32,9 @@ export function chromeManifest(version = pkg.version) {
   const m = baseManifest(version);
   m.minimum_chrome_version = '121';
   m.permissions = [...m.permissions, 'sidePanel'];
+  m.optional_permissions = ['debugger'];
   m.background = { service_worker: 'background.js' };
   m.side_panel = { default_path: 'panel.html' };
-  return m;
-}
-
-/* Android Chromium variant (Lemur Browser first choice, Quetta
- * fallback): no sidePanel permission/key (unsupported there) and
- * NO action popup — a popup closes when the user taps the page to
- * do a secret step, destroying the panel and its pause/resume
- * state. With no default_popup, action.onClicked fires and the
- * background opens the panel as a full tab (openAsTab), exactly
- * like Firefox Android. The panel also has an "open as tab"
- * button for any popup context. */
-export function androidManifest(version = pkg.version) {
-  const m = baseManifest(version);
-  m.background = { service_worker: 'background.js' };
   return m;
 }
 
@@ -71,8 +58,7 @@ export function firefoxManifest(version = pkg.version) {
           required: ['websiteContent', 'browsingActivity', 'websiteActivity', 'searchTerms', 'authenticationInfo', 'personallyIdentifyingInfo'],
           optional: ['personalCommunications']
         }
-    },
-    gecko_android: { strict_min_version: '142.0' }
+    }
   };
   return m;
 }
@@ -83,8 +69,7 @@ export const ICON_SIZES = [16, 32, 48, 128];
 export function build(version = pkg.version) {
   const targets = [
     ['chrome', chromeManifest(version)],
-    ['firefox', firefoxManifest(version)],
-    ['android', androidManifest(version)]
+    ['firefox', firefoxManifest(version)]
   ];
   for (const [name, manifest] of targets) {
     const out = join(root, 'dist', name);

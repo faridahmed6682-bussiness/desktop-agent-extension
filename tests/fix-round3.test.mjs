@@ -2,8 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { androidManifest } from '../build.mjs';
-import { packCrx, parseCrx, verifyCrx } from '../scripts/pack-crx.mjs';
 
 const Logic = createRequire(import.meta.url)('../src/logic.js');
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
@@ -159,31 +157,27 @@ test('fingerprint checked/expanded/value; visibility ancestors/clip/scaleX', () 
   assert.match(content, /scale\[XY\]/);
 });
 
-/* 10 + minors: CI */
-test('CI: ANDROID_ZIP/CRX in release, secret gate before tests, patterns', () => {
+/* 10 + minors: CI (desktop-only Chrome + Firefox) */
+test('CI: desktop CHROME_ZIP/FIREFOX_ZIP in release, secret gate before tests, no Android/CRX', () => {
   const releaseIdx = ci.indexOf('  release:');
-  assert.ok(ci.indexOf('ANDROID_ZIP=', releaseIdx) > releaseIdx, 'release defines ANDROID_ZIP');
-  assert.ok(ci.indexOf('ANDROID_CRX=', releaseIdx) > releaseIdx, 'release defines ANDROID_CRX');
-  assert.match(ci, /gh release create "\$TAG" "\$CHROME_ZIP" "\$FIREFOX_ZIP" "\$ANDROID_ZIP" "\$ANDROID_CRX"/);
+  assert.ok(ci.indexOf('CHROME_ZIP=', releaseIdx) > releaseIdx, 'release defines CHROME_ZIP');
+  assert.ok(ci.indexOf('FIREFOX_ZIP=', releaseIdx) > releaseIdx, 'release defines FIREFOX_ZIP');
+  assert.match(ci, /gh release create "\$TAG" "\$CHROME_ZIP" "\$FIREFOX_ZIP" SHA256SUMS\.txt/);
   assert.ok(ci.indexOf('Secret-pattern gate (before tests)') < ci.indexOf('- name: Unit tests'),
     'gate before tests');
   for (const pat of ['PRIVATE KEY', 'AKIA', 'eyJ', 'Bearer ']) {
     assert.ok(ci.includes(pat), pat);
   }
-  assert.match(ci, /pack-crx\.mjs/);
-  assert.match(ci, /desktop-agent-extension-android-lemur-v1\.0\.\$\{\{ github\.run_number \}\}\.crx/);
+  assert.ok(!ci.includes('pack-crx.mjs'));
+  assert.ok(!ci.includes('ANDROID_ZIP'));
+  assert.ok(!ci.includes('ANDROID_CRX'));
 });
 
-/* 11. Lemur panel-as-tab */
-test('Lemur: no popup, action opens tab, panel open-tab button, docs accurate', () => {
-  const m = androidManifest('1.0.0');
-  assert.equal(m.action.default_popup, undefined);
+/* 11. Panel open-as-tab support for desktop */
+test('desktop panel: openAsTab and open-tab button available', () => {
   assert.match(read('src/background.js'), /openAsTab/);
   assert.match(read('src/panel.html'), /id="open-tab"/);
   assert.match(panel, /openTabBtn/);
-  for (const f of ['README.md', 'docs/install-guide.md', 'docs/listing-text.md']) {
-    assert.ok(!/popup প্যানেল|প্যানেল popup|popup হিসেবে আসবে/.test(read(f)), f);
-  }
 });
 
 /* 12. Key deletion / preset clear persisted */
@@ -215,27 +209,6 @@ test('minors: bounded scan, pageState once, java-tab-script, diff signature, wai
   assert.match(content, /removeEventListener\('resize', badgeResizeHandler\)/);
 });
 
-/* CRX */
-test('crx3: magic Cr24, structure, signature verifies, tamper fails, id a-p', () => {
-  const zip = Buffer.from('PK\x03\x04 fake zip payload for structure test');
-  const { crx, extensionId } = packCrx(zip);
-  assert.equal(crx.toString('latin1', 0, 4), 'Cr24');
-  const parsed = parseCrx(crx);
-  assert.equal(parsed.version, 3);
-  assert.ok(parsed.zip.equals(zip));
-  assert.equal(parsed.crxId.length, 16);
-  assert.match(extensionId, /^[a-p]{32}$/);
-  assert.equal(verifyCrx(crx), true);
-  const tampered = Buffer.from(crx);
-  tampered[tampered.length - 1] ^= 1;
-  assert.equal(verifyCrx(tampered), false);
-  const again = packCrx(zip);
-  assert.notEqual(again.extensionId, extensionId, 'ephemeral key: id changes per pack');
-  const script = read('scripts/pack-crx.mjs');
-  assert.match(script, /never written to disk, committed, or logged/);
-  assert.ok(!/writeFileSync\([^)]*privateKey/.test(script));
-});
-
 /* Docs */
 test('docs: route-cache limited v1 everywhere, tagline, changelog, listing, summaries, security', () => {
   const readme = read('README.md');
@@ -243,27 +216,26 @@ test('docs: route-cache limited v1 everywhere, tagline, changelog, listing, summ
   assert.ok(readme.includes('Route cache replay | **v1 (সীমিত)**'));
   assert.ok(readme.includes('docs/install-guide.md') && readme.includes('SECURITY.md'),
     'README links docs');
-  assert.ok(readme.includes('from .crx') && readme.includes('Kiwi'));
+  assert.ok(!readme.includes('from .crx') && !readme.includes('Kiwi'));
   assert.ok(readme.includes('লক্ষ্য (target — মাপা ফল নয়)'), 'speed target wording');
   const checklist = read('docs/repo-setup-checklist.md');
   assert.ok(!checklist.includes('Route cache/replay is later'));
   assert.ok(checklist.includes('Private vulnerability reporting: enable'));
-  assert.ok(checklist.includes('.crx'));
+  assert.ok(!checklist.includes('.crx'));
   const listing = read('docs/listing-text.md');
-  assert.ok(listing.includes('Lemur Android, Firefox Android ও ডেস্কটপ Chrome'),
-    'Bengali listing mentions Lemur');
+  assert.ok(listing.includes('ডেস্কটপ Chrome, Edge ও Firefox'),
+    'Bengali listing is desktop-only');
   assert.ok(listing.includes('bulk'), 'bulk in listing');
-  assert.ok(listing.includes('phone proof still owed'), 'tagline phone qualified');
-  assert.ok(listing.includes('ফোনে প্রমাণ এখনো বাকি'));
+  assert.ok(!listing.includes('Lemur') && !listing.includes('phone proof still owed'));
   const chromeSummary = listing.match(/## ৩খ\. Chrome Web Store Summary[^\n]*\n\n> (.+)/)[1];
   assert.ok(chromeSummary.length <= 132, chromeSummary.length);
   const store = read('docs/store-listing.md');
   assert.ok(store.includes('listing-text.md` §3খ'), 'chrome summary single source');
   assert.ok(!store.includes(chromeSummary), 'no duplicate chrome summary copy');
   const install = read('docs/install-guide.md');
-  assert.ok(install.includes('bulk') && install.includes('from .crx'));
+  assert.ok(install.includes('bulk') && !install.includes('from .crx'));
   const changelog = read('CHANGELOG.md');
   assert.ok(changelog.includes('Version reconciliation'));
-  assert.ok(changelog.includes('.crx'));
+  assert.ok(!changelog.includes('android-lemur') && !changelog.includes('.crx'));
   assert.ok(read('SECURITY.md').includes('Private vulnerability reporting must be enabled'));
 });

@@ -11,7 +11,7 @@ const content = read('src/content.js');
 const background = read('src/background.js');
 const ci = read('.github/workflows/ci.yml');
 
-/* 1. Firefox Android wrong tab: capture + activation, pin, show origin */
+/* 1. Desktop pinned tab: capture + activation, pin, show origin */
 test('choosePinnedTab prefers captured, then activated, never lastAccessed', () => {
   const tabs = [
     { id: 1, url: 'https://a.com/', title: 'A', lastAccessed: 999 },
@@ -291,7 +291,7 @@ test('docs: key wording, categories, topics, v1-vs-later, no draft headers', () 
   assert.match(readme, /Apache-2\.0/);
   assert.match(readme, /Chrome 121/);
   assert.match(readme, /firefox-unsigned/);
-  assert.match(readme, /not phone-proven/);
+  assert.ok(!readme.includes('not phone-proven'));
   assert.match(readme, /Edge-এ এখনো পরীক্ষা করা হয়নি/);
   for (const f of ['README.md', 'docs/install-guide.md', 'docs/listing-text.md',
     'docs/privacy-policy.md', 'docs/amo-signing-prep.md']) {

@@ -83,8 +83,6 @@ One GitHub Release per version, assets named with browser + version, no spaces, 
 ```text
 desktop-agent-extension-chrome-v1.0.<run_number>.zip
 desktop-agent-extension-firefox-unsigned-v1.0.<run_number>.zip
-desktop-agent-extension-android-lemur-v1.0.<run_number>.zip
-desktop-agent-extension-android-lemur-v1.0.<run_number>.crx
 SHA256SUMS.txt
 ```
 
@@ -96,7 +94,7 @@ SHA256SUMS.txt
   desktop-agent-extension-firefox-signed-v1.0.<run_number>.xpi
   ```
 
-- [ ] Release title: `Browser Agent v1.0.<run_number>` (as the workflow creates it; tag is `v1.0.<run_number>`). Release notes: install steps per browser, the Firefox unsigned-zip caveat, the Android Lemur zip + packed .crx (ephemeral signing key: extension ID changes every release, no update continuity), and `SHA256SUMS.txt` checksums.
+- [ ] Release title: `Browser Agent v1.0.<run_number>` (as the workflow creates it; tag is `v1.0.<run_number>`). Release notes: install steps per desktop browser (Chrome/Edge/Firefox), the Firefox unsigned-zip caveat, and `SHA256SUMS.txt` checksums.
 - [ ] Do not mark routine releases as "pre-release" — the newest one should show as "Latest". Reserve pre-release for genuinely experimental builds.
 
 ## 7. Version scheme: `v1.0.<run_number>`
@@ -136,7 +134,7 @@ Signing is a **manual, after-release** step; the GitHub release does not wait fo
 - [ ] Repo home shows description + topics; Issues tab present; Wiki/Projects tabs absent.
 - [ ] First workflow run publishes release `v1.0.<run_number>` with both zips attached; manifest version inside each zip matches the tag.
 - [ ] Chrome zip loads unpacked; Firefox zip loads temporarily via `about:debugging`; signed `.xpi` (after §9) installs permanently in release Firefox.
-- [ ] Green release ≠ proven on the owner's phone/desktop browsers — install test by the owner still owed after first release. Firefox Android panel is not phone-proven; Edge is unproven.
+- [ ] Green release ≠ proven on the owner's desktop browsers — install test by the owner still owed after first release. Edge is unproven.
 - [ ] Privacy policy URL set wherever asked (AMO listing, repo About if wanted): https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
 
 ## 11. Build + audit verification checklist (every release)
@@ -201,12 +199,5 @@ these are the v1 systems (see README "v1 vs later" table):
       with timeout, clear per provider, 429/401 rotation across keys
       then providers, cooldown by API-key hash. User's own API keys only; no
       quota-evasion claims anywhere.
-- [ ] Android Lemur variant: no sidePanel permission, NO action
-      popup (a popup closes on the secret step) — action.onClicked
-      opens the panel as a full tab; packed .crx + .zip assets,
-      .crx signed with an ephemeral CI key (ID changes per
-      release, no update continuity, key never committed/logged);
-      Quetta same .crx/.zip fallback; Kiwi not recommended
-      (archived Jan 2025, old Chromium). Phone proof owed.
 - [ ] Not claimed anywhere: Cypress/Lightpanda, stealth evasion,
-      paid cloud, Edge support, Firefox Android phone proof.
+      paid cloud, Edge support.

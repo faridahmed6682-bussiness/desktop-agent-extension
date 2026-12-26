@@ -101,11 +101,11 @@ test('README/CHANGELOG: Live implemented once, no contradiction, no GA claim', (
       assert.ok(!text.includes(bad), `${name} must not contain: ${bad}`);
     }
   }
-  // Implemented, with phone proof still owed — both files agree.
+  // Implemented cleanly for desktop browsers — both files agree.
   assert.match(readme, /Gemini Live \*\*বাস্তবায়িত\*\*/);
   assert.match(changelog, /Gemini Live voice lane/);
-  assert.match(readme, /phone proof owed/);
-  assert.match(changelog, /[Nn]ot yet\s+phone-proven|not yet verified on a phone/);
+  assert.ok(!readme.includes('phone proof owed'));
+  assert.ok(!changelog.includes('Lemur/Firefox Android'));
   // Presets softened to editable names, availability not guaranteed.
   assert.match(readme, /বদলানো\s*\n?যায় এমন প্রিসেট নাম|বদলানো যায় এমন প্রিসেট/);
   assert.match(changelog, /editable names only — no GA\/availability guarantee/);

@@ -65,9 +65,10 @@ test('extract fields from document text', () => {
   assert.equal(f.dob, '2004-08-12');
 });
 
-test('panel has shop tab, big buttons, human-stop copy; build ships shop+pdf-lib', () => {
+test('panel exposes shop tools inside unified chat, big buttons, human-stop copy; build ships shop+pdf-lib', () => {
   const html = readFileSync(new URL('../src/panel.html', import.meta.url), 'utf8');
-  assert.match(html, /data-mode-tab="shop"/);
+  assert.ok(!html.includes('data-mode-tab="shop"'));
+  assert.match(html, /data-chat-tool="form"/);
   assert.match(html, /id="shop-section"/);
   assert.match(html, /shop-form-fill/);
   assert.match(html, /পাসওয়ার্ড\/OTP\/CAPTCHA\/পেমেন্ট/);
@@ -98,7 +99,8 @@ test('audit regressions: wrong-person and payment fields never filled', () => {
   assert.match(src, /data-ba-shop-filled/);
   assert.doesNotMatch(src, /__baShopAliases/);
   const panel = readFileSync(new URL('../src/panel.js', import.meta.url), 'utf8');
-  assert.match(panel, /tab === 'shop'/);
+  assert.match(panel, /function openChatTool\(/);
+  assert.match(panel, /data-shop-tool/);
   const content = readFileSync(new URL('../src/content.js', import.meta.url), 'utf8');
   assert.match(content, /data-ba-shop-filled/);
 });

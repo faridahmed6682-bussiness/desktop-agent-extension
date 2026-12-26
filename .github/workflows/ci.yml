@@ -77,7 +77,7 @@ jobs:
           set -o pipefail
           node --test tests/*.test.mjs 2>&1 | tee test.log
 
-      - name: Build dist/chrome, dist/firefox and dist/android
+      - name: Build dist/chrome and dist/firefox
         shell: bash
         run: |
           set -o pipefail
@@ -87,7 +87,7 @@ jobs:
           # manifest and asset names must agree). Output is captured
           # to build.log so the failure summary can show the exact
           # line; pipefail above makes a mismatch fail the step.
-          node -e "const want='1.0.${{ github.run_number }}'; for (const d of ['chrome','firefox','android']) { const m=JSON.parse(require('fs').readFileSync('dist/'+d+'/manifest.json','utf8')); if (m.version!==want) { console.error('FAIL: dist/'+d+'/manifest.json version '+m.version+' !== '+want); process.exit(1); } } console.log('manifest JSON + version ok ('+want+')')" 2>&1 | tee -a build.log
+          node -e "const want='1.0.${{ github.run_number }}'; for (const d of ['chrome','firefox']) { const m=JSON.parse(require('fs').readFileSync('dist/'+d+'/manifest.json','utf8')); if (m.version!==want) { console.error('FAIL: dist/'+d+'/manifest.json version '+m.version+' !== '+want); process.exit(1); } } console.log('manifest JSON + version ok ('+want+')')" 2>&1 | tee -a build.log
 
       - name: Secret-pattern gate (dist, after build)
         shell: bash
@@ -120,7 +120,7 @@ jobs:
           set -o pipefail
           npx --yes web-ext@10.10.0 lint --source-dir dist/firefox 2>&1 | tee lint.log
 
-      # One naming story: desktop-agent-extension-{chrome,firefox-unsigned,android-lemur}-v1.0.<run>.zip
+      # One naming story: desktop-agent-extension-{chrome,firefox-unsigned}-v1.0.<run>.zip
       # The Firefox zip is UNSIGNED (AMO submission package), never a
       # directly installable .xpi.
       - name: Zip artifacts
@@ -129,25 +129,17 @@ jobs:
           set -o pipefail
           CHROME_ZIP="desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip"
           FIREFOX_ZIP="desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip"
-          ANDROID_ZIP="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip"
-          ANDROID_CRX="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx"
           # Every packaging command is captured to zip.log (pipefail
           # keeps a zip failure fatal) so the failure summary shows
           # the exact failing line instead of an empty section.
           (cd dist/chrome && zip -qr "../../$CHROME_ZIP" .) 2>&1 | tee -a zip.log
           (cd dist/firefox && zip -qr "../../$FIREFOX_ZIP" .) 2>&1 | tee -a zip.log
-          (cd dist/android && zip -qr "../../$ANDROID_ZIP" .) 2>&1 | tee -a zip.log
-          # Packed .crx for Lemur import. The RSA key is generated
-          # ephemerally inside the script, never committed/logged;
-          # the extension ID therefore changes every release (no
-          # update continuity — see README).
-          node scripts/pack-crx.mjs "$ANDROID_ZIP" "$ANDROID_CRX" 2>&1 | tee crx.log
           # Assets must exist and be non-empty before checksums, and
           # the sums must verify against the files just written.
-          for f in "$CHROME_ZIP" "$FIREFOX_ZIP" "$ANDROID_ZIP" "$ANDROID_CRX"; do
+          for f in "$CHROME_ZIP" "$FIREFOX_ZIP"; do
             if [ ! -s "$f" ]; then echo "FAIL: asset missing or empty: $f" | tee -a zip.log; exit 1; fi
           done
-          sha256sum "$CHROME_ZIP" "$FIREFOX_ZIP" "$ANDROID_ZIP" "$ANDROID_CRX" | tee SHA256SUMS.txt
+          sha256sum "$CHROME_ZIP" "$FIREFOX_ZIP" | tee SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt 2>&1 | tee -a zip.log
           cp SHA256SUMS.txt sha256.log
           {
@@ -168,8 +160,6 @@ jobs:
           path: |
             desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip
             desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip
-            desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip
-            desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx
             SHA256SUMS.txt
 
       # Job summary must show the EXACT failing error lines, not just
@@ -196,7 +186,7 @@ jobs:
             echo "actions/setup-node: ${{ steps.setup-node.outcome }}"
             echo "actions/upload-artifact: ${{ steps.upload-artifact.outcome }}"
             found=0
-            for f in secret.log test.log build.log lint.log zip.log crx.log sha256.log; do
+            for f in secret.log test.log build.log lint.log zip.log sha256.log; do
               if [ -f "$f" ]; then
                 found=1
                 echo "--- $f (fail/error lines) ---"
@@ -238,16 +228,14 @@ jobs:
           TAG="v1.0.${{ github.run_number }}"
           CHROME_ZIP="desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip"
           FIREFOX_ZIP="desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip"
-          ANDROID_ZIP="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip"
-          ANDROID_CRX="desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx"
           # Version story: TAG/manifest/assets are all 1.0.<run_number>.
           # A re-run of the same run keeps the same run_number, so it
           # targets the same TAG and must refuse below rather than
           # overwrite published assets; a NEW push gets a new
           # run_number and therefore a bumped version.
-          # Verify the downloaded assets before publishing: all five
+          # Verify the downloaded assets before publishing: all three
           # files present, non-empty, and matching SHA256SUMS.txt.
-          for f in "$CHROME_ZIP" "$FIREFOX_ZIP" "$ANDROID_ZIP" "$ANDROID_CRX" SHA256SUMS.txt; do
+          for f in "$CHROME_ZIP" "$FIREFOX_ZIP" SHA256SUMS.txt; do
             if [ ! -s "$f" ]; then echo "FAIL: release asset missing or empty: $f" | tee -a release.log; exit 1; fi
           done
           sha256sum -c SHA256SUMS.txt 2>&1 | tee -a release.log
@@ -278,10 +266,10 @@ jobs:
           # --target pins the new tag to the exact commit this run
           # built ($GITHUB_SHA), not wherever main has moved to by
           # the time the release job runs.
-          gh release create "$TAG" "$CHROME_ZIP" "$FIREFOX_ZIP" "$ANDROID_ZIP" "$ANDROID_CRX" SHA256SUMS.txt \
+          gh release create "$TAG" "$CHROME_ZIP" "$FIREFOX_ZIP" SHA256SUMS.txt \
             --target "$GITHUB_SHA" \
             --title "Desktop Browser Agent $TAG" \
-            --notes "Chrome: unzip, then Load unpacked the extracted folder (manifest.json at its root), Chrome 121+. Firefox: the firefox-unsigned zip is NOT installable as-is — it is the AMO submission package; a signed XPI from AMO (unlisted) is required for persistent install (see README/docs). Android: desktop-agent-extension-android-lemur .zip and packed .crx for Lemur Browser (Quetta fallback), panel opens as a tab, phone proof owed. The .crx is signed with an ephemeral CI key, so its extension ID changes every release (no update continuity; remove the old one before installing a new .crx). SHA256SUMS.txt has checksums for all assets." 2>&1 | tee -a release.log
+            --notes "Desktop Chrome/Edge: unzip, then Load unpacked the extracted folder (manifest.json at its root), Chrome 121+. Desktop Firefox: the firefox-unsigned zip is NOT installable as-is — it is the AMO submission package; a signed XPI from AMO (unlisted) is required for persistent install (see README/docs). SHA256SUMS.txt has checksums for all assets." 2>&1 | tee -a release.log
 
       - name: Release failure summary (exact failing lines)
         if: failure()

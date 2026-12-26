@@ -27,7 +27,7 @@ test('CI: web-ext lint really runs on dist/firefox and can fail', () => {
 test('CI: failure summary shows exact failing lines from every log', () => {
   assert.match(ci, /Failure summary \(exact failing lines\)\n\s+if: failure\(\)/);
   for (const log of ['secret.log', 'test.log', 'build.log', 'lint.log',
-                     'zip.log', 'crx.log', 'sha256.log']) {
+                     'zip.log', 'sha256.log']) {
     assert.ok(ci.includes(log), log + ' captured and summarised');
   }
   assert.ok(ci.includes('GITHUB_STEP_SUMMARY'), 'writes job summary');
@@ -37,7 +37,6 @@ test('CI: failure summary shows exact failing lines from every log', () => {
   assert.match(ci, /node --test tests\/\*\.test\.mjs 2>&1 \| tee test\.log/);
   assert.match(ci, /tee -a build\.log/, 'manifest check captured');
   assert.match(ci, /tee -a zip\.log/, 'zip steps captured');
-  assert.match(ci, /pack-crx\.mjs "\$ANDROID_ZIP" "\$ANDROID_CRX" 2>&1 \| tee crx\.log/);
   /* Second (dist) secret gate appends instead of overwriting. */
   assert.ok(ci.includes('secret gate ok (dist)" | tee -a secret.log'));
   /* Release job has its own exact-lines failure summary. */
@@ -46,17 +45,16 @@ test('CI: failure summary shows exact failing lines from every log', () => {
 });
 
 test('CI: version story and release assets verified before publish', () => {
-  /* Manifest version must equal 1.0.<run_number> in all three builds. */
+  /* Manifest version must equal 1.0.<run_number> in desktop builds. */
   assert.ok(ci.includes("const want='1.0.${{ github.run_number }}'"),
     'manifest version asserted against run number');
   for (const asset of [
     'desktop-agent-extension-chrome-v1.0.${{ github.run_number }}.zip',
     'desktop-agent-extension-firefox-unsigned-v1.0.${{ github.run_number }}.zip',
-    'desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.zip',
-    'desktop-agent-extension-android-lemur-v1.0.${{ github.run_number }}.crx',
     'SHA256SUMS.txt']) {
     assert.ok(ci.includes(asset), asset);
   }
+  assert.ok(!ci.includes('android-lemur'));
   /* Checksums verified in both jobs; assets must be non-empty. */
   assert.equal((ci.match(/sha256sum -c SHA256SUMS\.txt/g) || []).length, 2,
     'sha256sum -c in test-build and release');

@@ -2,7 +2,7 @@
 
 ## Tests
 - [ ] `node --test tests/*.test.mjs` passes
-- [ ] `node build.mjs` builds chrome/firefox/android
+- [ ] `node build.mjs` builds chrome/firefox
 - [ ] Safety impact considered (secret/consequential/redaction)
 
 ## Notes

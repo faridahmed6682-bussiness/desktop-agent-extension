@@ -1431,8 +1431,12 @@ if (typeof globalThis !== 'undefined') {
     showBadges: false,
     fastResearch: true,
     compactA11y: true,
+    useStrictSchema: true,
+    useValidator: true,
+    optInCdp: false,
+    useWebMcp: false,
     confirmPolicy: 'tab_close_only',
-    modeTab: 'browser', serverPairingId: '', codingSessionId: '',
+    modeTab: 'browser', activeChatTool: '', serverPairingId: '', codingSessionId: '',
     codingMessages: [], theme: 'auto',
     wakeLock: null,
     activeCheckpoint: null,
@@ -2510,11 +2514,25 @@ if (typeof globalThis !== 'undefined') {
       if (fastEl) fastEl.checked = state.fastResearch;
     } catch (e) {}
     try {
-      var a11yData = await storageGet(['compactA11y']);
+      var a11yData = await storageGet(['compactA11y', 'useStrictSchema', 'useValidator', 'optInCdp', 'useWebMcp']);
       state.compactA11y = a11yData && typeof a11yData.compactA11y === 'boolean'
         ? a11yData.compactA11y : true;
       var a11yEl = $('compactA11y');
       if (a11yEl) a11yEl.checked = state.compactA11y;
+      state.useStrictSchema = a11yData && typeof a11yData.useStrictSchema === 'boolean'
+        ? a11yData.useStrictSchema : true;
+      var strictEl = $('useStrictSchema');
+      if (strictEl) strictEl.checked = state.useStrictSchema;
+      state.useValidator = a11yData && typeof a11yData.useValidator === 'boolean'
+        ? a11yData.useValidator : true;
+      var valEl = $('useValidator');
+      if (valEl) valEl.checked = state.useValidator;
+      state.optInCdp = !!(a11yData && a11yData.optInCdp);
+      var cdpEl = $('optInCdp');
+      if (cdpEl) cdpEl.checked = state.optInCdp;
+      state.useWebMcp = !!(a11yData && a11yData.useWebMcp);
+      var mcpEl = $('useWebMcp');
+      if (mcpEl) mcpEl.checked = state.useWebMcp;
     } catch (e) {}
     try {
       /* One-time migration: a stored 'standard' from before the
@@ -3809,6 +3827,30 @@ if (typeof globalThis !== 'undefined') {
       await activateWorkTab(tabId);
       refreshPreview().catch(function () {});
     });
+    var refreshPrevBtn = $('preview-refresh-btn');
+    if (refreshPrevBtn) refreshPrevBtn.addEventListener('click', function () {
+      refreshPreview().catch(function () {});
+      log('ব্রাউজার প্রিভিউ রিফ্রেশ করা হয়েছে।', 'step');
+    });
+    var copyUrlBtn = $('preview-copy-url');
+    if (copyUrlBtn) copyUrlBtn.addEventListener('click', async function () {
+      var urlEl = $('preview-url');
+      var u = urlEl ? String(urlEl.textContent || '').trim() : '';
+      if (!u || u === '—') {
+        log('কপি করার মতো কোনো পেজ URL নেই।', 'step');
+        return;
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(u);
+          log('পেজের ঠিকানা কপি হয়েছে।', 'step');
+        } else {
+          log('এই ব্রাউজারে clipboard পাওয়া যায়নি।', 'err');
+        }
+      } catch (e) {
+        log('URL কপি করা যায়নি।', 'err');
+      }
+    });
     var clearBtn = $('history-clear');
     if (clearBtn) clearBtn.addEventListener('click', function () {
       state.taskHistory = [];
@@ -4982,8 +5024,11 @@ if (typeof globalThis !== 'undefined') {
 
   /* ---------- model call with failover ---------- */
 
-  async function callLane(lane, messages, jsonMode, deadline, keyOverride) {
-    var req = Logic.buildModelRequest(lane, messages, { jsonMode: jsonMode });
+  async function callLane(lane, messages, jsonMode, deadline, keyOverride, useSchema) {
+    var req = Logic.buildModelRequest(lane, messages, {
+      jsonMode: jsonMode,
+      jsonSchema: !!useSchema
+    });
     var controller = new AbortController();
     state.abort = controller;
     var timeout = Logic.modelTimeoutMs(deadline, Date.now(), 20000);
@@ -5067,12 +5112,19 @@ if (typeof globalThis !== 'undefined') {
       if (attempts >= Fix.MAX_MODEL_ATTEMPTS) break;
       laneKeyAttempts[laneId] = (laneKeyAttempts[laneId] || 0) + 1;
       attempts++;
-      var res = await callLane(lane, messages, true, deadline, key);
+      var wantSchema = !!state.useStrictSchema;
+      var res = await callLane(lane, messages, true, deadline, key, wantSchema);
       if (state.stopRequested) return { ok: false, error: 'stopped' };
       if (res.deadline || Date.now() >= deadline) return { ok: false, error: 'deadline' };
+      if (!res.ok && wantSchema && (res.status === 400 || res.status === 422) && attempts < Fix.MAX_MODEL_ATTEMPTS) {
+        attempts++;
+        res = await callLane(lane, messages, true, deadline, key, false);
+        if (state.stopRequested) return { ok: false, error: 'stopped' };
+        if (res.deadline || Date.now() >= deadline) return { ok: false, error: 'deadline' };
+      }
       if (!res.ok && res.status === 400 && attempts < Fix.MAX_MODEL_ATTEMPTS) {
         attempts++;
-        res = await callLane(lane, messages, false, deadline, key);
+        res = await callLane(lane, messages, false, deadline, key, false);
         if (state.stopRequested) return { ok: false, error: 'stopped' };
         if (res.deadline || Date.now() >= deadline) return { ok: false, error: 'deadline' };
       }
@@ -5086,9 +5138,10 @@ if (typeof globalThis !== 'undefined') {
           break;
         }
         var trimmedRaw = Logic.redactSensitiveText(String(res.content || '').trim().slice(0, 500));
+        var refsForRepair = Array.isArray(state.lastValidRefs) ? state.lastValidRefs : [];
         var repairHint = parsed.error === 'bad-ref'
-          ? 'ref অবশ্যই তালিকার পূর্ণসংখ্যা বা "@eN" হতে হবে। শুধু একটি বৈধ JSON action দাও।'
-          : 'ওটা ঠিক JSON ছিল না (' + (parsed.error || 'invalid') + ')। শুধু একটি JSON action দাও, আর কিছু নয়।';
+          ? Logic.buildSchemaCorrectionPrompt('bad-ref', refsForRepair)
+          : Logic.buildSchemaCorrectionPrompt(parsed.error, refsForRepair);
         var repair = trimmedRaw
           ? messages.concat([
               { role: 'assistant', content: trimmedRaw },
@@ -5098,7 +5151,7 @@ if (typeof globalThis !== 'undefined') {
               { role: 'user', content: repairHint }
             ]);
         attempts++;
-        var res2 = await callLane(lane, repair, parsed.error !== 'no-json', deadline, key);
+        var res2 = await callLane(lane, repair, parsed.error !== 'no-json', deadline, key, false);
         if (state.stopRequested) return { ok: false, error: 'stopped' };
         if (res2.deadline || Date.now() >= deadline) return { ok: false, error: 'deadline' };
         if (res2.ok) {
@@ -5425,8 +5478,13 @@ if (typeof globalThis !== 'undefined') {
           Logic.redactCustomerText(action.text || ''));
     switch (action.a) {
       case 'click': return 'ক্লিক: ' + label;
+      case 'click_at': return 'কোঅর্ডিনেট ক্লিক: (' + action.x + ', ' + action.y + (action.normalized ? ' norm' : 'px') + ')';
       case 'type': return 'লেখা ' + label + ': "' + typeText + '"' + (action.submit ? ' + Enter' : '');
-      case 'scroll': return 'স্ক্রল ' + (action.dir === 'up' ? 'উপরে' : 'নিচে');
+      case 'press_key': return 'কী চাপা: ' + action.key + (action.ref ? ' (' + label + ')' : '');
+      case 'hover': return 'হোভার: ' + label;
+      case 'select_option': return 'বাছাই ' + label + ': "' + Logic.cleanText(action.label || action.value || '', 48) + '"';
+      case 'webmcp_call': return 'WebMCP টুল: ' + action.tool;
+      case 'scroll': return 'স্ক্রল ' + (action.dir === 'up' ? 'উপরে' : 'নিচে') + (action.ref ? ' (' + label + ')' : '');
       case 'navigate': return 'যাওয়া: ' + Logic.redactUrl(action.url);
       case 'new_tab': return 'নতুন ট্যাব: ' + Logic.redactUrl(action.url);
       case 'switch_tab': return 'ট্যাব বদল: #' + action.tabId;
@@ -5529,6 +5587,24 @@ if (typeof globalThis !== 'undefined') {
     var hasAnyProgress = false;
     var consecutiveNoChange = 0;
     var extensionsUsed = 0;
+    var doneRejectedCount = 0;
+    var lastActionValidation = null;
+    var lastWebMcpTools = [];
+    var lastSkillHintOrigin = '';
+    var cdpAttachedTabId = null;
+    var cdpCall = function (payload) {
+      if (!state.optInCdp || !api.runtime || typeof api.runtime.sendMessage !== 'function') {
+        return Promise.resolve(null);
+      }
+      return withTimeout(api.runtime.sendMessage(payload), 2500, payload.type || 'cdp').catch(function () { return null; });
+    };
+    var ensureCdpAttached = async function (tabId) {
+      if (!state.optInCdp || tabId == null) return false;
+      if (cdpAttachedTabId === tabId) return true;
+      var att = await cdpCall({ type: 'cdp-attach', tabId: tabId });
+      if (att && att.ok) { cdpAttachedTabId = tabId; return true; }
+      return false;
+    };
     if (state.resumeCheckpointContext && state.resumeCheckpointContext.goal === goal) {
       var rcp = state.resumeCheckpointContext;
       state.resumeCheckpointContext = null;
@@ -6284,12 +6360,18 @@ if (typeof globalThis !== 'undefined') {
             consecutiveNoChange: consecutiveNoChange,
             actionFailed: false
           });
+          var somNeeded = Logic.shouldUseSomFallback(snapshot, {
+            visionFallbackEnabled: state.visionFallback,
+            safetyPaused: safety.pause,
+            customerDataPage: customerDataPage,
+            stalledSteps: consecutiveNoChange
+          });
           var capUrl = '';
-          if (visDecision.use) {
+          if (visDecision.use || somNeeded) {
             capUrl = await requestVisionCapture(tab);
             if (capUrl) {
               notice = (notice ? notice + ' ' : '') +
-                'স্ক্রিনশট ফলব্যাক সক্রিয় (' + visDecision.reason + '); ছবির হলুদ নম্বরযুক্ত ব্যাজগুলো [ref] নম্বরের সাথে মেলে।';
+                'স্ক্রিনশট ফলব্যাক সক্রিয় (' + (visDecision.reason || 'som-ambiguous') + '); ছবির হলুদ নম্বরযুক্ত ব্যাজগুলো [ref] নম্বরের সাথে মেলে।';
             }
           }
           if (customerDataPage) {
@@ -6330,6 +6412,74 @@ if (typeof globalThis !== 'undefined') {
           prevSentSnapshot = snapshot;
           stepsSinceFullSnapshot = useDelta
             ? stepsSinceFullSnapshot + 1 : 0;
+          var webmcpToolsText = '';
+          if (state.useWebMcp && !customerDataPage && !safety.pause) {
+            try {
+              var disc = await withTimeout(sendToTab(tab.id, { type: 'webmcp-discover' }), 900, 'webmcp-discover');
+              if (disc && disc.ok && Array.isArray(disc.tools) && disc.tools.length) {
+                lastWebMcpTools = disc.tools;
+                webmcpToolsText = Logic.formatWebMcpTools(disc.tools);
+              } else {
+                lastWebMcpTools = [];
+              }
+            } catch (e) { lastWebMcpTools = []; }
+          }
+          var curSkillOrigin = '';
+          try { curSkillOrigin = tab && tab.url ? new URL(tab.url).origin : ''; } catch (e) {}
+          if (Playbooks && typeof Playbooks.matchSkillHint === 'function' &&
+              (step === 1 || (curSkillOrigin && curSkillOrigin !== lastSkillHintOrigin))) {
+            var matchedSkillHint = Playbooks.matchSkillHint({ goal: goal, url: tab && tab.url });
+            lastSkillHintOrigin = curSkillOrigin;
+            if (matchedSkillHint) {
+              notice = notice ? (matchedSkillHint + '\n' + notice) : matchedSkillHint;
+            }
+          }
+          var diagnosticsText = '';
+          var axTreeText = '';
+          var crossOriginFramesNote = '';
+          if (state.optInCdp && !customerDataPage && !safety.pause) {
+            var cdpOkNow = await ensureCdpAttached(tab.id);
+            if (cdpOkNow) {
+              var diagRes = await cdpCall({ type: 'cdp-get-diagnostics', tabId: tab.id, clear: true });
+              if (diagRes && diagRes.ok && diagRes.diagnostics) {
+                var ds = diagRes.diagnostics;
+                diagnosticsText = Logic.formatDiagnosticsSummary(ds);
+                if (Array.isArray(ds.dialogs) && ds.dialogs.length) {
+                  var topDlg = ds.dialogs[ds.dialogs.length - 1];
+                  log('ব্রাউজার ডায়ালগ (' + topDlg.type + '): ' + Logic.cleanText(topDlg.message || '', 120), 'step');
+                  if (topDlg.type === 'alert') {
+                    await cdpCall({ type: 'cdp-handle-dialog', tabId: tab.id, dialogType: 'alert', accept: true });
+                  } else {
+                    notice = (notice ? notice + ' ' : '') +
+                      'পেজে ' + topDlg.type + ' ডায়ালগ খোলা আছে — ব্যবহারকারীর অনুমতি ছাড়া গ্রহণ করা হয়নি।';
+                  }
+                }
+              }
+              if ((snapshot.elements || []).length < 4 || somNeeded) {
+                var axRes = await cdpCall({ type: 'cdp-get-ax-tree', tabId: tab.id });
+                if (axRes && axRes.ok && axRes.axText) axTreeText = axRes.axText;
+              }
+              if (step === 1 || (curSkillOrigin && curSkillOrigin !== lastSkillHintOrigin)) {
+                var frRes = await cdpCall({ type: 'cdp-list-frames', tabId: tab.id });
+                if (frRes && frRes.ok && Array.isArray(frRes.frames) && frRes.frames.length) {
+                  var xOrigins = frRes.frames.filter(function (f) { return f.origin && f.origin !== curSkillOrigin; })
+                    .map(function (f) { return f.origin; }).slice(0, 4);
+                  if (xOrigins.length) crossOriginFramesNote = 'ক্রস-অরিজিন iframe শনাক্ত: ' + xOrigins.join(', ');
+                }
+              }
+            }
+          } else if (!customerDataPage && !safety.pause && step === 1) {
+            try {
+              var domFrRes = await withTimeout(sendToTab(tab.id, { type: 'list-cross-origin-frames' }), 600, 'list-frames');
+              if (domFrRes && domFrRes.ok && Array.isArray(domFrRes.frames) && domFrRes.frames.length) {
+                var domOrigins = domFrRes.frames.map(function (f) { return f.origin; }).slice(0, 4);
+                if (domOrigins.length) crossOriginFramesNote = 'ক্রস-অরিজিন iframe শনাক্ত: ' + domOrigins.join(', ');
+              }
+            } catch (e) {}
+          }
+          if (crossOriginFramesNote) {
+            notice = notice ? (notice + '\n' + crossOriginFramesNote) : crossOriginFramesNote;
+          }
           var messages = Logic.buildMessages({
             goal: goal,
             history: correctionContext
@@ -6339,12 +6489,16 @@ if (typeof globalThis !== 'undefined') {
             notice: notice,
             openTabsText: openTabsText,
             researchNotesText: Logic.formatResearchNotes(researchNotes),
+            webmcpToolsText: webmcpToolsText,
+            diagnosticsText: diagnosticsText,
+            axTreeText: axTreeText,
             snapshotText: snapshotText,
             imageDataUrl: capUrl
           });
           notice = '';
           var modelStart = Date.now();
           state.interrupt.phase = 'model';
+          state.lastValidRefs = (snapshot.elements || []).map(function (e) { return e.ref; });
           var reply = await askModel(messages, deadline);
           state.interrupt.phase = 'between-steps';
           modelMs = Date.now() - modelStart;
@@ -6373,6 +6527,18 @@ if (typeof globalThis !== 'undefined') {
         miniStep('ধাপ ' + step + '/' + runSettings.maxSteps + ': ' + summary);
 
         if (action.a === 'done') {
+          if (state.useValidator && doneRejectedCount < 1) {
+            var doneCheck = Logic.validateDoneClaim(action, snapshot, goal, {
+              lastValidation: lastActionValidation
+            });
+            if (!doneCheck.ok) {
+              doneRejectedCount++;
+              notice = 'কাজ শেষ হয়নি বলে যাচাইয়ে ধরা পড়েছে: ' + doneCheck.reasons.join(' ') + ' সমস্যাটা ঠিক করে আবার চেষ্টা করো অথবা ব্যবহারকারীকে ask দাও।';
+              history.push({ summary: 'done যাচাইয়ে আটকানো: ' + doneCheck.reasons[0] });
+              log('ভ্যালিডেটর: ' + doneCheck.reasons[0] + ' — আবার যাচাই করছি।', 'step');
+              continue;
+            }
+          }
           runOutcome = 'done';
           /* Cache ONLY a verified done: every step changed the page
            * and the final state differs from the start. A bare model
@@ -6486,6 +6652,20 @@ if (typeof globalThis !== 'undefined') {
         }
         /* No secret store / placeholder resolution exists: a
          * {{secret:…}} type action is blocked, never typed. */
+        if (action.a === 'click_at' && (customerDataPage || safety.pause)) {
+          notice = 'নিরাপত্তা/কাস্টমার-তথ্যের পেজে কোঅর্ডিনেট ক্লিক বন্ধ — শুধু নির্দিষ্ট ref বা ask ব্যবহার করো।';
+          history.push({ summary: summary + ' → প্রাইভেসি কারণে আটকানো হয়েছে' });
+          continue;
+        }
+        if (action.a === 'press_key' && action.key === 'Enter' &&
+            ((state.lastHandoverEvaluation &&
+              state.lastHandoverEvaluation.kind === 'payment') ||
+             safety.reasons.indexOf('payment') !== -1 ||
+             safety.reasons.indexOf('payment-iframe') !== -1)) {
+          notice = 'পেমেন্ট পেজে Enter চেপে সাবমিট করা যাবে না — ব্যবহারকারী নিজে সম্পন্ন করবেন।';
+          history.push({ summary: summary + ' → পেমেন্ট পেজে Enter আটকানো হয়েছে' });
+          continue;
+        }
         if (action.a === 'type' && Logic.hasSecretPlaceholder(action.text)) {
           notice = 'গোপন মানের placeholder লেখা যাবে না — গোপন ধাপ ব্যবহারকারী নিজে করবেন। অন্য পথ নাও বা ask দাও।';
           history.push({ summary: summary + ' → গোপন placeholder আটকানো হয়েছে' });
@@ -6695,6 +6875,15 @@ if (typeof globalThis !== 'undefined') {
             }));
           }
         }
+        if ((action.a === 'navigate' || action.a === 'new_tab' || action.a === 'fetch_page') && action.url) {
+          var exfilCheck = Logic.checkUrlExfiltration(action.url, origin, []);
+          if (!exfilCheck.safe) {
+            log('নিরাপত্তার কারণে সন্দেহজনক URL পাঠানো আটকানো হয়েছে (' + exfilCheck.reason + ')।', 'err');
+            history.push({ summary: summary + ' → ডেটা-লিক ঝুঁকিতে URL আটকানো হয়েছে' });
+            notice = 'এই URL-এ সংবেদনশীল ডেটা/প্যারামিটার অন্য ডোমেইনে যাচ্ছে বলে আটকানো হয়েছে। অন্য পথ নাও।';
+            continue;
+          }
+        }
         if (action.a === 'navigate') {
           try {
             /* Restricted current tab -> new active tab + repin;
@@ -6890,13 +7079,107 @@ if (typeof globalThis !== 'undefined') {
             history.push({ summary: summary + ' → পড়া হয়েছে (' + fetched.text.length + ' অক্ষর)' });
             result = { ok: true, change: 'changed', url: fetched.url };
           }
+        } else if (action.a === 'webmcp_call') {
+          if (!state.useWebMcp) {
+            notice = 'WebMCP সেটিংস বন্ধ আছে — সাধারণ ব্রাউজার অ্যাকশন ব্যবহার করো।';
+            result = { ok: false, change: 'no_change' };
+          } else {
+            var mcpEntry = lastWebMcpTools.find(function (t) { return t.name === action.tool; });
+            if (!mcpEntry || mcpEntry.origin !== origin) {
+              notice = 'অনুমোদিত WebMCP টুল পাওয়া যায়নি বা সাইট বদলে গেছে।';
+              result = { ok: false, change: 'no_change' };
+            } else {
+              var mcpOk = true;
+              if (mcpEntry.needsConfirm) {
+                mcpOk = await confirmCard({
+                  title: 'WebMCP টুল চালানোর অনুমতি',
+                  reason: 'এই টুলটি সাইটে পরিবর্তন আনতে পারে: ' + mcpEntry.name,
+                  actionLabel: mcpEntry.name,
+                  origin: origin,
+                  detail: mcpEntry.description || '',
+                  tier: 'yellow',
+                  allowSessionApprove: false
+                });
+              }
+              if (!mcpOk || stopped()) {
+                result = { ok: false, change: 'no_change' };
+                notice = 'ব্যবহারকারী WebMCP টুল চালানোর অনুমতি দেননি।';
+              } else {
+                var mcpRes = await withTimeout(sendToTab(tab.id, {
+                  type: 'webmcp-call',
+                  tool: action.tool,
+                  args: action.args || {},
+                  expectedOrigin: origin
+                }), 5000, 'webmcp-call').catch(function () { return null; });
+                if (mcpRes && mcpRes.ok) {
+                  notice = 'WebMCP ফলাফল (' + action.tool + '): ' + (mcpRes.result || 'সম্পন্ন');
+                  history.push({ summary: summary + ' → সম্পন্ন' });
+                  result = { ok: true, change: 'changed' };
+                } else {
+                  notice = 'WebMCP টুল ব্যর্থ হয়েছে — সাধারণ UI অ্যাকশন ব্যবহার করো।';
+                  result = { ok: false, change: 'no_change' };
+                }
+              }
+            }
+          }
         } else {
-          result = await sendToTab(tab.id, {
-            type: 'execute', action: action, snapshotId: snapshot.snapshotId,
-            runId: runId, deadline: deadline
-          }, { beforeUrl: tab.url });
+          if (action.a === 'click_at' && state.optInCdp && !customerDataPage && !safety.pause) {
+            var cdpAtOk = await ensureCdpAttached(tab.id);
+            if (cdpAtOk) {
+              var atVw = Number((snapshot && snapshot.viewport && snapshot.viewport.w) || 1280);
+              var atVh = Number((snapshot && snapshot.viewport && snapshot.viewport.h) || 720);
+              var atX = action.normalized ? Math.round((action.x / 1000) * atVw) : Math.round(action.x);
+              var atY = action.normalized ? Math.round((action.y / 1000) * atVh) : Math.round(action.y);
+              var cdpAtRes = await cdpCall({ type: 'cdp-mouse-click', tabId: tab.id, x: Math.max(0, atX), y: Math.max(0, atY) });
+              if (cdpAtRes && cdpAtRes.ok) {
+                log('CDP trusted click: (' + atX + ', ' + atY + ')', 'step');
+                result = { ok: true, cdpUsed: true, change: 'changed', coords: { x: atX, y: atY } };
+              }
+            }
+          }
+          if (!result) {
+            result = await sendToTab(tab.id, {
+              type: 'execute', action: action, snapshotId: snapshot.snapshotId,
+              runId: runId, deadline: deadline
+            }, { beforeUrl: tab.url });
+          }
           if (stopped()) return;
           if (result && result.stopped) { log('থামানো হয়েছে।', 'err'); return; }
+          if (state.optInCdp && !customerDataPage && !safety.pause && result && !result.blocked && !result.stale) {
+            if (action.a === 'press_key' && result.change === 'no_change') {
+              if (await ensureCdpAttached(tab.id)) {
+                var cdpKeyRes = await cdpCall({ type: 'cdp-dispatch-key', tabId: tab.id, key: action.key });
+                if (cdpKeyRes && cdpKeyRes.ok) {
+                  log('CDP trusted key: ' + action.key, 'step');
+                  result = Object.assign({}, result, { ok: true, cdpUsed: true, change: 'changed' });
+                }
+              }
+            } else if (action.a === 'click' && (!result.ok || result.change === 'no_change') && result.coords) {
+              if (await ensureCdpAttached(tab.id)) {
+                var cdpClkRes = await cdpCall({
+                  type: 'cdp-mouse-click', tabId: tab.id,
+                  x: result.coords.x, y: result.coords.y
+                });
+                if (cdpClkRes && cdpClkRes.ok) {
+                  log('CDP ফলব্যাক ক্লিক প্রয়োগ করা হয়েছে।', 'step');
+                  result = Object.assign({}, result, { ok: true, cdpUsed: true, change: 'changed' });
+                }
+              }
+            } else if (action.a === 'type' && !result.ok && result.reason === 'value-not-set' &&
+                result.coords && (!target || !Logic.isSecretElement(target))) {
+              if (await ensureCdpAttached(tab.id)) {
+                await cdpCall({ type: 'cdp-mouse-click', tabId: tab.id, x: result.coords.x, y: result.coords.y });
+                var cdpTxtRes = await cdpCall({ type: 'cdp-insert-text', tabId: tab.id, text: action.text || '' });
+                if (cdpTxtRes && cdpTxtRes.ok) {
+                  if (action.submit) {
+                    await cdpCall({ type: 'cdp-dispatch-key', tabId: tab.id, key: 'Enter' });
+                  }
+                  log('CDP ফলব্যাক টাইপ প্রয়োগ করা হয়েছে।', 'step');
+                  result = Object.assign({}, result, { ok: true, cdpUsed: true, change: 'changed' });
+                }
+              }
+            }
+          }
         }
         var execMs = Date.now() - execStart;
         var stepMs = Date.now() - stepStart;
@@ -6987,10 +7270,22 @@ if (typeof globalThis !== 'undefined') {
         }
 
         var change = (result && result.change) || 'error';
-        if (action.a === 'click' || action.a === 'type' || action.a === 'select') {
+        if (action.a === 'click' || action.a === 'click_at' || action.a === 'type' || action.a === 'press_key' || action.a === 'select' || action.a === 'select_option' || action.a === 'hover') {
           try {
             await withTimeout(sendToTab(tab.id, { type: 'wait-settle', timeoutMs: 850 }), 1400, 'wait-settle');
           } catch (settleErr) {}
+        }
+        if (state.useValidator && (action.a === 'click' || action.a === 'click_at' || action.a === 'type' || action.a === 'press_key' || action.a === 'select_option')) {
+          try {
+            var afterValSnap = await withTimeout(sendToTab(tab.id, { type: 'snapshot', showBadges: !!state.showBadges }), 1800, 'validator-snapshot');
+            if (afterValSnap && afterValSnap.ok && afterValSnap.snapshot) {
+              lastActionValidation = Logic.validateActionOutcome(action, snapshot, afterValSnap.snapshot);
+              if (!lastActionValidation.ok) {
+                notice = (notice ? notice + ' ' : '') +
+                  'যাচাই সতর্কতা: ' + lastActionValidation.issues.join('; ');
+              }
+            }
+          } catch (valErr) {}
         }
         var verifiedRes = Logic.isActionVerified({
           action: action, change: change,
@@ -7200,6 +7495,11 @@ if (typeof globalThis !== 'undefined') {
       log(Logic.friendlyErrorBn(err), 'err');
     } finally {
       releaseWakeLock();
+      if (state.optInCdp && (cdpAttachedTabId != null || state.pinnedTabId != null) && api.runtime && typeof api.runtime.sendMessage === 'function') {
+        var detId = cdpAttachedTabId != null ? cdpAttachedTabId : state.pinnedTabId;
+        cdpAttachedTabId = null;
+        try { api.runtime.sendMessage({ type: 'cdp-detach', tabId: detId }).catch(function () {}); } catch (e) {}
+      }
       renderPlanBar(null);
       if (runOutcome === 'done' || state.stopRequested) {
         clearCheckpoint();
@@ -7474,7 +7774,7 @@ if (typeof globalThis !== 'undefined') {
     if (el) el.textContent = 'কোডিং সেশন: ' +
       (state.codingSessionId ? state.codingSessionId.slice(-6) : 'নতুন');
     var row = $('coding-row');
-    if (row) row.hidden = state.modeTab === 'browser';
+    if (row) row.hidden = !(state.activeChatTool === 'coding' || state.activeChatTool === 'website');
   }
   function updatePairStatus() {
     var el = $('pair-status');
@@ -7495,30 +7795,140 @@ if (typeof globalThis !== 'undefined') {
     var btn = $('theme-toggle');
     if (btn) btn.textContent = theme === 'dark' ? '☀️ লাইট' : '🌙 ডার্ক';
   }
-  function setModeTab(tab) {
-    state.modeTab = (tab === 'coding' || tab === 'website' || tab === 'shop') ? tab : 'browser';
-    document.querySelectorAll('[data-mode-tab]').forEach(function (btn) {
-      var on = btn.getAttribute('data-mode-tab') === state.modeTab;
-      btn.classList.toggle('on', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    var goal = $('goal');
-    if (goal) goal.placeholder = state.modeTab === 'coding'
-      ? 'কী কোড বানাতে/ঠিক করতে হবে বাংলায় লিখুন…'
-      : (state.modeTab === 'website'
-        ? 'কেমন ওয়েবসাইট চান বাংলায় লিখুন…'
-        : 'কী করতে হবে বাংলায় লিখুন… (যেমন: এই পেজে দামটা খুঁজে বলো)');
-    updateCodingSessionLabel();
-    var live = $('browser-live');
-    if (live) live.hidden = state.modeTab !== 'browser';
-    var cw = $('coding-workspace');
-    if (cw) {
-      cw.hidden = state.modeTab !== 'coding' && state.modeTab !== 'website';
-      if (!cw.hidden) ensureCodingWorkspaceMounted();
+  var CHAT_TOOL_META = {
+    form: { title: 'ফর্ম পূরণ ও কাস্টমার প্রোফাইল', sub: 'পাসওয়ার্ড/OTP/CAPTCHA/পেমেন্টের ধাপে থেমে যাবে — ওগুলো নিজে করবেন।', reply: 'নিচে ফর্ম পূরণ ও কাস্টমার প্রোফাইলের কার্ড খুলে দিয়েছি। তথ্য শুধু এই কম্পিউটারেই থাকে; পাসওয়ার্ড/OTP/পেমেন্ট নিজে করবেন।' },
+    photo: { title: 'পাসপোর্ট ছবি / Resize / Compress', sub: 'আকার ও সর্বোচ্চ KB ঠিক করে ছবি তৈরি বা 4×6 শিট বানান।', reply: 'নিচে ছবি তৈরির কার্ড খুলে দিয়েছি। ছবি বেছে নিয়ে পাসপোর্ট/ভিসা/স্ট্যাম্প আকার ও সর্বোচ্চ KB সেট করুন।' },
+    pdf: { title: 'PDF — মার্জ / ভাগ / প্রিন্ট', sub: 'একাধিক PDF জোড়া দিন, পৃষ্ঠা ভাগ করুন বা সরাসরি প্রিন্ট করুন।', reply: 'নিচে PDF ও প্রিন্টের কার্ড খুলে দিয়েছি। ফাইল বেছে মার্জ, ভাগ বা প্রিন্ট করুন।' },
+    print: { title: 'প্রিন্ট ও PDF টুল', sub: 'ফাইল বেছে প্রিন্ট বাটনে চাপ দিন।', reply: 'নিচে প্রিন্ট কার্ড খুলে দিয়েছি। PDF বা ডকুমেন্ট বেছে "প্রিন্ট" বোতামে চাপ দিন।' },
+    scan: { title: 'ফোনে স্ক্যান → Desktop (QR)', sub: 'QR স্ক্যান করে ছবি তুলুন; তথ্য যাচাইয়ের পর ফর্মে বসবে।', reply: 'নিচে QR স্ক্যান কার্ড খুলে দিয়েছি। "ফোনে স্ক্যান শুরু করুন" চেপে ছবি তুলুন।' },
+    ocr: { title: 'ডকুমেন্ট স্ক্যান / লেখা বের করা (OCR)', sub: 'ছবি বা লেখা থেকে NID, মোবাইল, ইমেইল ও জন্ম তারিখ বের করুন।', reply: 'নিচে ডকুমেন্ট স্ক্যান (OCR) কার্ড খুলে দিয়েছি। ছবি দিন বা লেখা paste করুন।' },
+    paper: { title: 'কাগজ সোজা করে স্ক্যান', sub: 'বাঁকা ছবি থেকে কাগজের ধার ধরে সোজা করুন (কম্পিউটারেই)।', reply: 'নিচে কাগজ সোজা করার কার্ড খুলে দিয়েছি। ছবি বেছে সোজা করুন।' },
+    photoclear: { title: 'AI ছবি পরিষ্কার', sub: 'আগে local পরিষ্কার করুন; চাইলে অনুমতি নিয়ে AI site-এ পাঠান।', reply: 'নিচে ছবি পরিষ্কারের কার্ড খুলে দিয়েছি। আগে Local পরিষ্কার ব্যবহার করলে ছবি কোথাও যাবে না।' },
+    upload: { title: 'আপলোড ফাইল যাচাই', sub: 'ফাইলের আকার (KB) ও ধরন ঠিক আছে কিনা পরীক্ষা করুন।', reply: 'নিচে আপলোড যাচাই কার্ড খুলে দিয়েছি। ফাইল বেছে নিয়ে সীমা ও ধরন যাচাই করুন।' },
+    coding: { title: 'কোডিং ও GitHub ওয়ার্কস্পেস', sub: 'রেপো, ব্রাঞ্চ, ফাইল এডিটর, diff অনুমোদন ও চেকপয়েন্ট।', reply: 'নিচে কোডিং ও GitHub ওয়ার্কস্পেস খুলে দিয়েছি। রেপো বেছে ফাইল খুলুন বা diff দেখে কমিট করুন।' },
+    website: { title: 'ওয়েবসাইট বিল্ডার (Hybrid)', sub: 'prompt বানান, builder ZIP import করুন ও repo-তে push করুন।', reply: 'নিচে ওয়েবসাইট বিল্ডার খুলে দিয়েছি। বাংলায় বর্ণনা লিখে prompt তৈরি করুন বা ZIP import করুন।' },
+    services: { title: 'সরকারি সেবা প্লেবুক ও কাজের খাতা', sub: 'খাজনা, নামজারি, জন্ম নিবন্ধন, ই-পাসপোর্ট, Teletalk ও NID — ধাপ, প্রি-পেমেন্ট ও লোকাল রসিদ খাতা।', reply: 'নিচে সরকারি সেবা প্লেবুক ও কাজের খাতা খুলে দিয়েছি। ক্যাপচা, OTP, পাসওয়ার্ড ও পেমেন্ট PIN আপনি নিজে সম্পন্ন করবেন।' }
+  };
+  var SkillsCatalog = (typeof globalThis !== 'undefined' && globalThis.BrowserAgentSkillsCatalog) || null;
+  var Playbooks = (typeof globalThis !== 'undefined' && globalThis.BrowserAgentPlaybooks) || null;
+  function detectChatToolIntent(text) {
+    var t = String(text || '').trim();
+    if (!t) return '';
+    if (Playbooks && typeof Playbooks.detectServicePlaybook === 'function') {
+      var pbHit = Playbooks.detectServicePlaybook(t);
+      if (pbHit) {
+        state.pendingPlaybookId = pbHit.id;
+        return 'services';
+      }
     }
+    if (/কাজের\s*খাতা|রসিদ\s*খাতা|দোকানের\s*খাতা|হিসাব\s*খাতা|ledger|সরকারি\s*সেবা/i.test(t)) return 'services';
+    if (/ছবি\s*পরিষ্কার|ফটো\s*পরিষ্কার|photo\s*clear|enhance\s*photo|blur\s*fix|পরিষ্কার\s*ছবি/i.test(t)) return 'photoclear';
+    if (/কাগজ\s*সোজা|পেপার\s*সোজা|straighten|perspective\s*scan|বাঁকা\s*ছবি|বাকা\s*ছবি/i.test(t)) return 'paper';
+    if (/ফোনে\s*স্ক্যান|phone\s*scan|qr\s*স্ক্যান|qr\s*scan|কিউআর\s*স্ক্যান/i.test(t)) return 'scan';
+    if (/ডকুমেন্ট\s*স্ক্যান|লেখা\s*বের|nid\s*বের|\bocr\b|scan\s*doc|স্ক্যান\s*কর|^স্ক্যান$|^scan$/i.test(t)) return 'ocr';
+    if (/পাসপোর্ট\s*ছবি|ভিসা\s*ছবি|স্ট্যাম্প\s*ছবি|স্বাক্ষর\s*ছবি|ছবি\s*বানাও|ছবি\s*বানান|ছবি\s*রিসাইজ|ছবি\s*ছোট|photo\s*resize|passport\s*photo|4x6|4×6|resize\s*photo|^ছবি$|^photo$/i.test(t)) return 'photo';
+    if (/^প্রিন্ট(\s*করো|\s*করুন|\s*দাও)?$|^print(\s*it|\s*now|\s*this)?$|প্রিন্ট\s*কর|pdf\s*প্রিন্ট/i.test(t)) return 'print';
+    if (/pdf\s*(মার্জ|ভাগ|একত্র|জোড়া|merge|split|প্রিন্ট|print)|পিডিএফ\s*(মার্জ|ভাগ|প্রিন্ট)|^pdf$|^পিডিএফ$/i.test(t)) return 'pdf';
+    if (/আপলোড\s*(যাচাই|চেক|ঠিক)|upload\s*check|ফাইল\s*(যাচাই|চেক|kb)/i.test(t)) return 'upload';
+    if (/^ফর্ম(\s*পূরণ|\s*ফিলাপ|\s*ভরো|\s*ভর্তি)?(\s*করো|\s*করুন)?$|কাস্টমার\s*(প্রোফাইল|তথ্য|সেভ|লিস্ট|তালিকা)|আবেদন\s*ফর্ম|দোকানের\s*ফর্ম|shop\s*form|fill\s*form|customer\s*profile|ফর্ম\s*পূরণ\s*(করো|করুন)|খোলা\s*পেজের\s*ফর্ম/i.test(t)) return 'form';
+    if (/^কোড(\s*ঠিক|\s*লেখো|\s*বানাও|\s*রিভিউ)?|^কোডিং$|github\s*(repo|pr|branch|ci|actions)|fix\s*ci|কোডিং\s*ওয়ার্কস্পেস/i.test(t)) return 'coding';
+    if (/ওয়েবসাইট\s*(বানাও|বানান|তৈরি)|^ওয়েবসাইট$|বাইরের\s*বিল্ডার|hybrid\s*builder|website\s*builder|build\s*(a\s*)?website/i.test(t)) return 'website';
+    return '';
+  }
+  function closeChatTool() {
+    state.activeChatTool = '';
+    var sheet = $('chat-tool-sheet');
+    if (sheet) sheet.hidden = true;
+    var cw = $('coding-workspace');
+    if (cw) cw.hidden = true;
     var shop = $('shop-section');
-    if (shop) shop.hidden = state.modeTab !== 'shop';
-    storageSet({ baModeTab: state.modeTab }).catch(function () {});
+    if (shop) shop.hidden = true;
+    var svc = $('services-section');
+    if (svc) svc.hidden = true;
+    var printBtn = $('shop-print');
+    if (printBtn) printBtn.classList.remove('is-focus-target');
+    document.querySelectorAll('.dock-btn[data-chat-tool]').forEach(function (b) {
+      b.classList.remove('is-active');
+      b.setAttribute('aria-pressed', 'false');
+    });
+    updateCodingSessionLabel();
+  }
+  function openChatTool(tool, opts) {
+    opts = opts || {};
+    var meta = CHAT_TOOL_META[tool];
+    if (!meta) { closeChatTool(); return; }
+    state.activeChatTool = tool;
+    var sheet = $('chat-tool-sheet');
+    var title = $('chat-tool-title');
+    var sub = $('chat-tool-sub');
+    var cw = $('coding-workspace');
+    var shop = $('shop-section');
+    var svc = $('services-section');
+    if (title) title.textContent = meta.title;
+    if (sub) sub.textContent = meta.sub;
+    var isCoding = tool === 'coding' || tool === 'website';
+    var isServices = tool === 'services';
+    if (isServices) {
+      if (shop) shop.hidden = true;
+      if (cw) cw.hidden = true;
+      if (svc) svc.hidden = false;
+      if (typeof renderServicePlaybook === 'function') {
+        var nextPb = state.pendingPlaybookId || state.activePlaybookId || 'ldtax';
+        state.pendingPlaybookId = '';
+        renderServicePlaybook(nextPb);
+      }
+      if (typeof renderLedgerList === 'function') renderLedgerList();
+    } else if (isCoding) {
+      if (svc) svc.hidden = true;
+      if (shop) shop.hidden = true;
+      if (cw) {
+        cw.hidden = false;
+        ensureCodingWorkspaceMounted();
+        var authCard = $('gh-auth-card');
+        var hybridCard = $('hybrid-card');
+        var wbCard = cw.querySelector('.cw-workbench');
+        if (authCard) authCard.hidden = false;
+        if (hybridCard) hybridCard.hidden = tool !== 'website';
+        if (wbCard) wbCard.hidden = tool !== 'coding';
+      }
+    } else {
+      if (svc) svc.hidden = true;
+      if (cw) cw.hidden = true;
+      if (shop) {
+        shop.hidden = false;
+        var cardKey = tool === 'print' ? 'pdf' : tool;
+        shop.querySelectorAll('[data-shop-tool]').forEach(function (el) {
+          el.hidden = el.getAttribute('data-shop-tool') !== cardKey;
+        });
+      }
+    }
+    var printBtn = $('shop-print');
+    if (printBtn) printBtn.classList.toggle('is-focus-target', tool === 'print');
+    if (sheet) {
+      sheet.hidden = false;
+      if (opts.scroll !== false) {
+        try { sheet.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        catch (e) { sheet.scrollIntoView(); }
+      }
+    }
+    document.querySelectorAll('.dock-btn[data-chat-tool]').forEach(function (b) {
+      var active = b.getAttribute('data-chat-tool') === tool;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    updateCodingSessionLabel();
+    if (opts.announce) log(meta.reply, 'step');
+    if (tool === 'print' && printBtn && opts.focus !== false) {
+      try { printBtn.focus(); } catch (e) {}
+    }
+  }
+  function setModeTab() {
+    state.modeTab = 'browser';
+    var live = $('browser-live');
+    if (live) live.hidden = false;
+    var goal = $('goal');
+    if (goal) goal.placeholder = 'যেকোনো কাজ লিখুন… (ফর্ম পূরণ, পাসপোর্ট ছবি, PDF, স্ক্যান, প্রিন্ট বা ব্রাউজ)';
+    updateCodingSessionLabel();
   }
 
   /* ---------- Direct GitHub + Editor + File Tree + Diff + Undo ---------- */
@@ -8294,11 +8704,15 @@ if (typeof globalThis !== 'undefined') {
   }
 
   function initNexusUi() {
-    document.querySelectorAll('[data-mode-tab]').forEach(function (btn) {
+    document.querySelectorAll('.dock-btn[data-chat-tool]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        setModeTab(btn.getAttribute('data-mode-tab'));
+        var tool = btn.getAttribute('data-chat-tool');
+        if (state.activeChatTool === tool) closeChatTool();
+        else openChatTool(tool, { announce: false, scroll: true });
       });
     });
+    var closeToolBtn = $('chat-tool-close');
+    if (closeToolBtn) closeToolBtn.addEventListener('click', closeChatTool);
     var themeBtn = $('theme-toggle');
     if (themeBtn) themeBtn.addEventListener('click', function () {
       var next = state.theme === 'dark' ? 'light' : 'dark';
@@ -8364,7 +8778,7 @@ if (typeof globalThis !== 'undefined') {
         }).slice(-12);
       }
       applyTheme(data.baTheme === 'dark' || data.baTheme === 'light' ? data.baTheme : 'auto');
-      setModeTab(data.baModeTab || 'browser');
+      setModeTab();
       updatePairStatus();
       var guide = $('first-run-guide');
       if (guide) guide.hidden = !!data.baGuideDone;
@@ -8411,6 +8825,16 @@ if (typeof globalThis !== 'undefined') {
       }
       return;
     }
+    var goal = $('goal').value.trim();
+    if (!goal) { log('আগে লিখুন কী করতে হবে।', 'err'); return; }
+    var chatTool = detectChatToolIntent(goal);
+    if (chatTool && chatTool !== 'coding' && chatTool !== 'website') {
+      log(goal, 'me');
+      $('goal').value = '';
+      autoResizeGoal();
+      openChatTool(chatTool, { announce: true, scroll: true });
+      return;
+    }
     var startGate = Fix.settingsGate(state.settingsLoaded);
     if (!startGate.ok) { log(startGate.message, 'err'); return; }
     if (state.testAllRunning) { log('চাবি পরীক্ষা চলছে — শেষ হলে শুরু করুন।', 'err'); return; }
@@ -8418,8 +8842,6 @@ if (typeof globalThis !== 'undefined') {
      * must not brick this run: reset before anything checks it.
      * A Stop pressed after this point still stops this start. */
     state.stopRequested = false;
-    var goal = $('goal').value.trim();
-    if (!goal) { log('আগে লিখুন কী করতে হবে।', 'err'); return; }
     /* Double-start guard: running is set synchronously, before any
      * await, so a double tap cannot start two runs. */
     state.running = true;
@@ -8463,11 +8885,19 @@ if (typeof globalThis !== 'undefined') {
         log('থামানো হয়েছে।', 'done');
         return;
       }
-      if (state.modeTab !== 'browser') {
+      if (chatTool === 'coding' || chatTool === 'website') {
+        openChatTool(chatTool, { announce: !state.serverPairingId, scroll: true });
+        var bareTool = /^(কোড|কোডিং|ওয়েবসাইট|fix\s*ci|website\s*builder|hybrid\s*builder|কোডিং\s*ওয়ার্কস্পেস)[.!।]?$/i.test(goal);
+        if (!state.serverPairingId || bareTool) {
+          log(goal, 'me');
+          $('goal').value = '';
+          autoResizeGoal();
+          return;
+        }
         if (!(await acquireRunLease())) return;
         try {
           runBegan = true;
-          await runCoding(goal, state.modeTab);
+          await runCoding(goal, chatTool);
         } finally { await releaseRunLease(); }
         return;
       }
@@ -9817,8 +10247,7 @@ if (typeof globalThis !== 'undefined') {
     });
   }
 
-  ['settings-jump', 'composer-plus'].forEach(function (jumpId) {
-  var settingsJumpBtn = $(jumpId);
+  var settingsJumpBtn = $('settings-jump');
   if (settingsJumpBtn) {
     settingsJumpBtn.addEventListener('click', function () {
       var details = $('settings');
@@ -9828,7 +10257,74 @@ if (typeof globalThis !== 'undefined') {
       catch (e) { details.scrollIntoView(); }
     });
   }
-  });
+
+  var composerPlusBtn = $('composer-plus');
+  var qaMenu = $('quick-actions-menu');
+  function setQaMenuOpen(open) {
+    if (!qaMenu || !composerPlusBtn) return;
+    qaMenu.hidden = !open;
+    composerPlusBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    composerPlusBtn.classList.toggle('is-open', !!open);
+  }
+  if (composerPlusBtn && qaMenu) {
+    composerPlusBtn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      setQaMenuOpen(qaMenu.hidden);
+    });
+    qaMenu.querySelectorAll('.qa-item').forEach(function (item) {
+      item.addEventListener('click', function () {
+        var act = item.getAttribute('data-qa');
+        setQaMenuOpen(false);
+        var g = $('goal');
+        if (act && act.indexOf('tool-') === 0) {
+          openChatTool(act.slice(5), { announce: true, scroll: true });
+        } else if (act === 'summarize' && g) {
+          g.value = 'এই পেজের মূল তথ্য সংক্ষেপে বাংলায় বলো';
+          autoResizeGoal();
+          g.focus();
+        } else if (act === 'research' && g) {
+          g.value = 'এই বিষয়ে অন্তত ৪টি ভিন্ন সোর্স রিসার্চ করে তুলনাসহ বলো';
+          autoResizeGoal();
+          g.focus();
+        } else if (act === 'save-wf') {
+          var wfBtn = $('wf-save-last');
+          if (wfBtn) wfBtn.click();
+        } else if (act === 'open-tab') {
+          var tabBtn = $('open-tab');
+          if (tabBtn) tabBtn.click();
+        } else if (act === 'settings') {
+          var details = $('settings');
+          if (!details) return;
+          details.open = true;
+          try { details.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+          catch (e) { details.scrollIntoView(); }
+        }
+      });
+    });
+    document.addEventListener('click', function (ev) {
+      if (!qaMenu.hidden && !qaMenu.contains(ev.target) && ev.target !== composerPlusBtn) {
+        setQaMenuOpen(false);
+      }
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        if (!qaMenu.hidden) {
+          setQaMenuOpen(false);
+          composerPlusBtn.focus();
+        } else if (state.activeChatTool) {
+          closeChatTool();
+        }
+      }
+    });
+  } else if (composerPlusBtn) {
+    composerPlusBtn.addEventListener('click', function () {
+      var details = $('settings');
+      if (!details) return;
+      details.open = true;
+      try { details.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      catch (e) { details.scrollIntoView(); }
+    });
+  }
 
   function autoResizeGoal() {
     var g = $('goal');
@@ -9843,6 +10339,12 @@ if (typeof globalThis !== 'undefined') {
   document.querySelectorAll('.quick-prompt').forEach(function (chip) {
     chip.addEventListener('click', function () {
       var promptText = chip.getAttribute('data-prompt') || '';
+      var tool = detectChatToolIntent(promptText);
+      if (tool) {
+        log(promptText, 'me');
+        openChatTool(tool, { announce: true, scroll: true });
+        return;
+      }
       var g = $('goal');
       if (!g || !promptText) return;
       g.value = promptText;
@@ -9890,6 +10392,62 @@ if (typeof globalThis !== 'undefined') {
     compactA11yEl.addEventListener('change', function () {
       state.compactA11y = !!compactA11yEl.checked;
       storageSet({ compactA11y: state.compactA11y }).catch(function () {});
+    });
+  }
+  var useStrictSchemaEl = $('useStrictSchema');
+  if (useStrictSchemaEl) {
+    useStrictSchemaEl.addEventListener('change', function () {
+      state.useStrictSchema = !!useStrictSchemaEl.checked;
+      storageSet({ useStrictSchema: state.useStrictSchema }).catch(function () {});
+    });
+  }
+  var useValidatorEl = $('useValidator');
+  if (useValidatorEl) {
+    useValidatorEl.addEventListener('change', function () {
+      state.useValidator = !!useValidatorEl.checked;
+      storageSet({ useValidator: state.useValidator }).catch(function () {});
+    });
+  }
+  var optInCdpEl = $('optInCdp');
+  if (optInCdpEl) {
+    optInCdpEl.addEventListener('change', async function () {
+      if (optInCdpEl.checked) {
+        if (!api.permissions || typeof api.permissions.request !== 'function') {
+          optInCdpEl.checked = false;
+          state.optInCdp = false;
+          log('এই ব্রাউজারে ঐচ্ছিক CDP ডিবাগার মোড সমর্থিত নয়।', 'step');
+          return;
+        }
+        try {
+          var granted = await api.permissions.request({ permissions: ['debugger'] });
+          if (!granted) {
+            optInCdpEl.checked = false;
+            state.optInCdp = false;
+            storageSet({ optInCdp: false }).catch(function () {});
+            log('CDP ডিবাগার অনুমতি দেওয়া হয়নি — সাধারণ মোডেই চলবে।', 'step');
+            return;
+          }
+          state.optInCdp = true;
+          storageSet({ optInCdp: true }).catch(function () {});
+          log('ঐচ্ছিক CDP মোড চালু হয়েছে (কাজ শেষে স্বয়ংক্রিয়ভাবে বিচ্ছিন্ন হবে)।', 'step');
+        } catch (e) {
+          optInCdpEl.checked = false;
+          state.optInCdp = false;
+        }
+      } else {
+        state.optInCdp = false;
+        storageSet({ optInCdp: false }).catch(function () {});
+        if (state.pinnedTabId != null && api.runtime && typeof api.runtime.sendMessage === 'function') {
+          try { api.runtime.sendMessage({ type: 'cdp-detach', tabId: state.pinnedTabId }).catch(function () {}); } catch (e) {}
+        }
+      }
+    });
+  }
+  var useWebMcpEl = $('useWebMcp');
+  if (useWebMcpEl) {
+    useWebMcpEl.addEventListener('change', function () {
+      state.useWebMcp = !!useWebMcpEl.checked;
+      storageSet({ useWebMcp: state.useWebMcp }).catch(function () {});
     });
   }
   var confirmPolicyEl = $('confirmPolicy');
@@ -10096,8 +10654,300 @@ if (typeof globalThis !== 'undefined') {
   var extractJsonBtn = $('extract-json');
   if (extractJsonBtn) extractJsonBtn.addEventListener('click', function () { runListExtraction('json'); });
 
+  var shopLedger = [];
+
+  function setListItems(ul, items) {
+    if (!ul) return;
+    while (ul.firstChild) ul.removeChild(ul.firstChild);
+    (items || []).forEach(function (txt) {
+      var li = document.createElement('li');
+      li.textContent = String(txt || '');
+      ul.appendChild(li);
+    });
+  }
+
+  function renderServicePlaybook(pbId) {
+    if (!Playbooks) return;
+    var pb = Playbooks.getPlaybookById(pbId) || Playbooks.SERVICE_PLAYBOOKS[0];
+    if (!pb) return;
+    state.activePlaybookId = pb.id;
+    document.querySelectorAll('.pb-pill[data-pb-id]').forEach(function (b) {
+      var active = b.getAttribute('data-pb-id') === pb.id;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    var card = $('pb-detail-card');
+    if (card) card.hidden = false;
+    var titleEl = $('pb-title');
+    if (titleEl) titleEl.textContent = pb.titleBn;
+    var urlEl = $('pb-url');
+    if (urlEl) urlEl.textContent = 'পোর্টাল: ' + pb.url + ' — আউটপুট: ' + pb.outputBn;
+    setListItems($('pb-docs'), pb.documentsBn);
+    setListItems($('pb-handovers'), pb.handoversBn);
+    var activeProfile = null;
+    try {
+      var shopApi = (typeof globalThis !== 'undefined' && globalThis.BrowserAgentShop) || null;
+      if (shopApi && typeof shopApi.getActiveProfile === 'function') {
+        activeProfile = shopApi.getActiveProfile();
+      }
+    } catch (e) {}
+    var ready = Playbooks.checkPlaybookReadiness(pb, activeProfile || {});
+    var badge = $('pb-ready-badge');
+    if (badge) {
+      badge.textContent = ready.ready ? 'তথ্য প্রস্তুত' : (ready.missingRequired.length + 'টি তথ্য বাকি');
+      badge.classList.toggle('is-ready', ready.ready);
+    }
+    var missBox = $('pb-missing-box');
+    if (missBox) {
+      if (ready.missingRequired.length) {
+        missBox.hidden = false;
+        missBox.textContent = 'আগে লাগবে: ' + ready.missingRequired.map(function (x) { return x.bn; }).join(', ') +
+          '। "কাস্টমার প্রোফাইল" খুলে সেভ করুন বা ডকুমেন্ট স্ক্যান করুন।';
+      } else {
+        missBox.hidden = true;
+        missBox.textContent = '';
+      }
+    }
+  }
+
+  function currentLedgerDraft() {
+    if (!Playbooks) return null;
+    return Playbooks.buildPrePaymentSummary({
+      serviceId: state.activePlaybookId || 'ldtax',
+      customerLabel: ($('ldg-customer') && $('ldg-customer').value) || 'কাস্টমার',
+      refNo: ($('ldg-ref') && $('ldg-ref').value) || '',
+      fiscalYear: ($('ldg-year') && $('ldg-year').value) || '',
+      govFee: ($('ldg-gov-fee') && $('ldg-gov-fee').value) || '0',
+      serviceCharge: ($('ldg-charge') && $('ldg-charge').value) || '0'
+    });
+  }
+
+  function updateLedgerPreview() {
+    var el = $('ldg-preview');
+    if (!el || !Playbooks) return;
+    var s = currentLedgerDraft();
+    if (!s) return;
+    el.textContent = s.serviceBn + ' · মোট: ৳' + s.totalAmount +
+      ' (সরকারি ফি ৳' + s.govFee + ' + সার্ভিস চার্জ ৳' + s.serviceCharge + ')';
+  }
+
+  function persistLedger() {
+    storageSet({ baShopLedger: shopLedger }).catch(function () {});
+  }
+
+  function renderLedgerList() {
+    var listEl = $('ldg-list');
+    var totalsEl = $('ldg-totals');
+    if (!listEl || !Playbooks) return;
+    var t = Playbooks.ledgerTotals(shopLedger, Date.now());
+    if (totalsEl) {
+      totalsEl.textContent = 'আজ ' + t.todayCount + 'টি · মোট ' + t.count + 'টি · ৳' + t.grandTotal;
+    }
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    if (!shopLedger.length) {
+      var empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'এখনো কোনো কাজের এন্ট্রি নেই।';
+      listEl.appendChild(empty);
+      return;
+    }
+    var statusBn = { pending: 'বাকি', paid: 'পরিশোধিত', printed: 'প্রিন্ট সম্পন্ন' };
+    shopLedger.slice(0, 30).forEach(function (entry) {
+      var row = document.createElement('div');
+      row.className = 'ldg-row';
+      var meta = document.createElement('div');
+      meta.className = 'ldg-meta';
+      var strong = document.createElement('strong');
+      strong.textContent = entry.customerLabel + ' — ' + entry.serviceBn + ' (৳' + entry.totalAmount + ')';
+      var sub = document.createElement('span');
+      var parts = [statusBn[entry.status] || entry.status];
+      if (entry.refNo) parts.push('নং: ' + entry.refNo);
+      if (entry.fiscalYear) parts.push('বছর: ' + entry.fiscalYear);
+      if (entry.trxId) parts.push('TrxID: ' + entry.trxId);
+      if (entry.dakhilaName) parts.push('PDF: ' + entry.dakhilaName);
+      sub.textContent = parts.join(' · ');
+      meta.appendChild(strong);
+      meta.appendChild(sub);
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn-ghost btn-compact';
+      del.textContent = 'মুছুন';
+      del.addEventListener('click', function () {
+        shopLedger = shopLedger.filter(function (x) { return x.id !== entry.id; });
+        persistLedger();
+        renderLedgerList();
+      });
+      row.appendChild(meta);
+      row.appendChild(del);
+      listEl.appendChild(row);
+    });
+  }
+
+  function initServicesUi() {
+    if (!Playbooks) return;
+    document.querySelectorAll('.pb-pill[data-pb-id]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        renderServicePlaybook(btn.getAttribute('data-pb-id'));
+        updateLedgerPreview();
+      });
+    });
+    var openFormBtn = $('pb-open-form-btn');
+    if (openFormBtn) {
+      openFormBtn.addEventListener('click', function () {
+        openChatTool('form', { announce: false, scroll: true });
+      });
+    }
+    var startPbBtn = $('pb-start-btn');
+    if (startPbBtn) {
+      startPbBtn.addEventListener('click', function () {
+        var pb = Playbooks.getPlaybookById(state.activePlaybookId || 'ldtax');
+        if (!pb) return;
+        var goalInput = $('goal');
+        if (goalInput) {
+          goalInput.value = pb.goalTemplate();
+          autoResizeGoal();
+        }
+        if (api.tabs && typeof api.tabs.create === 'function') {
+          try { api.tabs.create({ url: pb.url, active: true }).catch(function () {}); } catch (e) {}
+        }
+        log('সেবা চালু হচ্ছে: ' + pb.titleBn + ' (' + pb.url + ')। ক্যাপচা/OTP/পেমেন্ট PIN নিজে সম্পন্ন করুন; এরপর "শুরু করুন" চাপুন।', 'step');
+      });
+    }
+    ['ldg-gov-fee', 'ldg-charge', 'ldg-customer', 'ldg-ref', 'ldg-year'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('input', updateLedgerPreview);
+    });
+    var saveLdgBtn = $('ldg-save-btn');
+    if (saveLdgBtn) {
+      saveLdgBtn.addEventListener('click', function () {
+        var draft = currentLedgerDraft();
+        if (!draft) return;
+        var statusVal = ($('ldg-status') && $('ldg-status').value) || 'pending';
+        var trxVal = ($('ldg-trx') && $('ldg-trx').value) || '';
+        if (statusVal === 'paid' && !trxVal.trim()) {
+          log('পরিশোধিত দেখানোর আগে TrxID লিখলে হিসাব যাচাই থাকবে।', 'step');
+        }
+        shopLedger = Playbooks.addLedgerEntry(shopLedger, Object.assign({}, draft, {
+          trxId: trxVal,
+          dakhilaName: ($('ldg-receipt') && $('ldg-receipt').value) || '',
+          status: statusVal
+        }));
+        persistLedger();
+        renderLedgerList();
+        log('কাজের খাতায় সেভ হয়েছে: ' + draft.customerLabel + ' — ' + draft.serviceBn + ' (৳' + draft.totalAmount + ')।', 'done');
+      });
+    }
+    var printLdgBtn = $('ldg-print-btn');
+    if (printLdgBtn) {
+      printLdgBtn.addEventListener('click', function () {
+        try { window.print(); } catch (e) { log('প্রিন্ট ডায়ালগ খোলা যায়নি।', 'err'); }
+      });
+    }
+    var csvLdgBtn = $('ldg-csv-btn');
+    if (csvLdgBtn) {
+      csvLdgBtn.addEventListener('click', function () {
+        if (!shopLedger.length) { log('এক্সপোর্ট করার মতো কোনো এন্ট্রি নেই।', 'step'); return; }
+        var csv = Playbooks.ledgerToCsv(shopLedger);
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'shop-ledger-' + new Date().toISOString().slice(0, 10) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        log('কাজের খাতা CSV ডাউনলোড হয়েছে।', 'done');
+      });
+    }
+    var activeSkillCat = 'all';
+    function renderSkillCatalogMeta() {
+      var metaEl = $('pb-catalog-meta');
+      if (!metaEl) return;
+      var siteCount = SkillsCatalog && typeof SkillsCatalog.getAllSiteSkills === 'function'
+        ? SkillsCatalog.getAllSiteSkills(Playbooks.SERVICE_PLAYBOOKS).length
+        : Playbooks.SERVICE_PLAYBOOKS.length;
+      var patternCount = SkillsCatalog && Array.isArray(SkillsCatalog.UNIVERSAL_PATTERN_SKILLS)
+        ? SkillsCatalog.UNIVERSAL_PATTERN_SKILLS.length
+        : 0;
+      var learnedCount = Array.isArray(state.recipes) ? state.recipes.length : 0;
+      metaEl.textContent = (siteCount + patternCount) + 'টি যাচাইকৃত স্কিল · শেখা রেসিপি: ' + learnedCount + 'টি';
+    }
+    function renderSkillResults() {
+      var box = $('pb-skill-results');
+      if (!box || !SkillsCatalog || typeof SkillsCatalog.searchSkills !== 'function') return;
+      var q = ($('pb-skill-search') && $('pb-skill-search').value) || '';
+      var hits = SkillsCatalog.searchSkills(q, activeSkillCat, Playbooks.SERVICE_PLAYBOOKS);
+      while (box.firstChild) box.removeChild(box.firstChild);
+      if (!hits.length) {
+        var empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'কোনো মিল পাওয়া যায়নি। অন্য নাম লিখে খুঁজুন।';
+        box.appendChild(empty);
+        return;
+      }
+      hits.slice(0, 24).forEach(function (s) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pb-skill-item';
+        var title = document.createElement('strong');
+        title.textContent = s.titleBn || s.shortBn || s.id;
+        var sub = document.createElement('span');
+        sub.textContent = s.kind === 'site'
+          ? (s.url || '').replace(/^https?:\/\//i, '')
+          : ('প্যাটার্ন · ' + (s.hintBn || '').slice(0, 62));
+        btn.appendChild(title);
+        btn.appendChild(sub);
+        btn.addEventListener('click', function () {
+          if (s.kind === 'site') {
+            renderServicePlaybook(s.id);
+            updateLedgerPreview();
+          } else {
+            log('প্যাটার্ন টিপস [' + (s.titleBn || s.id) + ']: ' + (s.hintBn || ''), 'step');
+          }
+        });
+        box.appendChild(btn);
+      });
+    }
+    function renderSkillCategoryPills() {
+      var wrap = $('pb-cat-pills');
+      if (!wrap || !SkillsCatalog || !Array.isArray(SkillsCatalog.CATEGORIES)) return;
+      while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+      SkillsCatalog.CATEGORIES.forEach(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pb-cat-pill' + (c.id === activeSkillCat ? ' is-active' : '');
+        b.textContent = c.labelBn;
+        b.setAttribute('aria-pressed', c.id === activeSkillCat ? 'true' : 'false');
+        b.addEventListener('click', function () {
+          activeSkillCat = c.id;
+          wrap.querySelectorAll('.pb-cat-pill').forEach(function (el) {
+            var isOn = el === b;
+            el.classList.toggle('is-active', isOn);
+            el.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+          });
+          renderSkillResults();
+        });
+        wrap.appendChild(b);
+      });
+    }
+    var skillSearch = $('pb-skill-search');
+    if (skillSearch) skillSearch.addEventListener('input', renderSkillResults);
+    renderSkillCategoryPills();
+    renderSkillCatalogMeta();
+    renderSkillResults();
+    storageGet(['baShopLedger']).then(function (data) {
+      shopLedger = Playbooks.sanitizeLedgerList((data && data.baShopLedger) || []);
+      renderLedgerList();
+      renderSkillCatalogMeta();
+    }).catch(function () {});
+    renderServicePlaybook('ldtax');
+    updateLedgerPreview();
+  }
+
   initNexusUi();
   initBrowserLiveUi();
+  initServicesUi();
   loadSettings().then(function () {
     loadWorkflows();
     return refreshSiteMode();

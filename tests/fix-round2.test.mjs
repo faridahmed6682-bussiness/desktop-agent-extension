@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
-import { androidManifest } from '../build.mjs';
+import { chromeManifest, firefoxManifest } from '../build.mjs';
 
 const Logic = createRequire(import.meta.url)('../src/logic.js');
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
@@ -255,21 +255,15 @@ test('tier0 local commands, diff snapshot, viewport-first, route cache, timing',
   assert.match(panel, /সময়ের হিসাব: ধাপ p50/);
 });
 
-/* Lemur Android variant */
-test('android manifest: panel-as-tab (no popup), no sidePanel, guarded calls, CI asset', () => {
-  const m = androidManifest('1.0.0');
-  assert.equal(m.action.default_popup, undefined, 'no popup: action opens panel as tab');
-  assert.ok(!m.permissions.includes('sidePanel'));
-  assert.equal(m.side_panel, undefined);
-  assert.deepEqual(m.permissions, ['tabs', 'scripting', 'storage', 'alarms']);
-  assert.deepEqual(m.host_permissions, ['<all_urls>']);
+/* Desktop-only builds (Chrome/Edge + Firefox) */
+test('desktop-only build: no android target or CRX asset in CI', () => {
+  assert.equal(chromeManifest('1.0.0').side_panel.default_path, 'panel.html');
+  assert.equal(firefoxManifest('1.0.0').browser_specific_settings.gecko_android, undefined);
+  assert.equal(existsSync(new URL('../scripts/pack-crx.mjs', import.meta.url)), false);
   assert.match(background, /api\.sidePanel && typeof api\.sidePanel\.open === 'function'/);
-  assert.match(ci, /desktop-agent-extension-android-lemur-v1\.0\./);
+  assert.ok(!ci.includes('desktop-agent-extension-android-lemur'));
+  assert.ok(!ci.includes('pack-crx.mjs'));
   assert.match(ci, /SHA256SUMS\.txt/);
-  const readme = read('README.md');
-  for (const w of ['Lemur', 'Quetta', 'Kiwi', 'Developer mode', 'phone proof owed']) {
-    assert.ok(readme.includes(w), w);
-  }
 });
 
 /* Docs/professional */

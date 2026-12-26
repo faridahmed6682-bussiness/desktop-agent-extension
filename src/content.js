@@ -1973,6 +1973,8 @@
       expanded: el.getAttribute && el.hasAttribute('aria-expanded')
         ? el.getAttribute('aria-expanded') === 'true' : undefined,
       pressed: !!(el.getAttribute && el.getAttribute('aria-pressed') === 'true'),
+      invalid: !!(el.getAttribute && el.getAttribute('aria-invalid') === 'true'),
+      inSameOriginFrame: el.ownerDocument !== document,
       focused: deepActiveElement(el.ownerDocument) === el,
       fold: fold,
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
@@ -2385,6 +2387,63 @@
     return { nodes: out, openRoots: openRoots, truncated: truncated, visited: visited };
   }
 
+  function isHiddenInjectionNode(el) {
+    if (!el || el.nodeType !== 1 || isOverlayNode(el)) return true;
+    try {
+      var view = (el.ownerDocument && el.ownerDocument.defaultView) || window;
+      var st = view.getComputedStyle(el);
+      if (!st) return false;
+      if (st.display === 'none' || st.visibility === 'hidden' || st.visibility === 'collapse') return true;
+      var op = parseFloat(st.opacity);
+      if (isFinite(op) && op <= 0.01) return true;
+      var fs = parseFloat(st.fontSize);
+      if (isFinite(fs) && fs < 2) return true;
+      var ti = parseFloat(st.textIndent);
+      if (isFinite(ti) && Math.abs(ti) >= 500) return true;
+      if (st.color && st.backgroundColor &&
+          st.color === st.backgroundColor &&
+          st.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          st.backgroundColor !== 'transparent') return true;
+      if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function extractCleanExcerpt(rootEl, maxLen) {
+    if (!rootEl) return { text: '', pruned: 0 };
+    var parts = [];
+    var total = 0;
+    var pruned = 0;
+    try {
+      var doc = rootEl.ownerDocument || document;
+      var walker = doc.createTreeWalker(
+        rootEl,
+        typeof NodeFilter !== 'undefined' ? NodeFilter.SHOW_TEXT : 4,
+        null
+      );
+      var tn;
+      var steps = 0;
+      while ((tn = walker.nextNode()) && total < maxLen && steps < 4000) {
+        steps++;
+        var p = tn.parentElement;
+        if (!p || isOverlayNode(p)) continue;
+        var pt = (p.tagName || '').toUpperCase();
+        if (pt === 'STYLE' || pt === 'SCRIPT' || pt === 'TEMPLATE' || pt === 'NOSCRIPT') continue;
+        var s = (tn.nodeValue || '').replace(/\s+/g, ' ').trim();
+        if (s.length < 2) continue;
+        if (isHiddenInjectionNode(p)) {
+          pruned++;
+          continue;
+        }
+        parts.push(s);
+        total += s.length + 1;
+      }
+    } catch (e) {
+      return { text: Logic.cleanText((rootEl.innerText || '').slice(0, 20000), maxLen), pruned: pruned };
+    }
+    return { text: Logic.cleanText(parts.join(' '), maxLen), pruned: pruned };
+  }
+
   function shadowTextSnippet(openRoots, maxLen) {
     if (!openRoots || !openRoots.length) return '';
     var parts = [];
@@ -2408,6 +2467,7 @@
           if (pt === 'STYLE' || pt === 'SCRIPT' || pt === 'TEMPLATE' || pt === 'NOSCRIPT') continue;
           var s = (tn.nodeValue || '').replace(/\s+/g, ' ').trim();
           if (s.length < 2) continue;
+          if (isHiddenInjectionNode(p)) continue;
           parts.push(s);
           total += s.length + 1;
         }
@@ -2771,13 +2831,22 @@
       if (!isVisible(el)) continue;
       candidates.push(el);
     }
-    /* Viewport-first before the 100-ref cap; describe() (expensive)
-     * runs only for the elements that make the cap. */
+    /* Portal/modal/listbox priority + viewport-first before the 100-ref cap. */
+    var portalSel = '[role="listbox"], [role="menu"], [role="dialog"], dialog[open], [popover]:popover-open';
     var folded = candidates.map(function (el) {
       var r = viewportRect(el);
-      return { el: el, fold: r.bottom < 0 ? 'above' : (r.top > window.innerHeight ? 'below' : 'in') };
+      var inPortal = false;
+      try { inPortal = !!(el.closest && el.closest(portalSel)); } catch (e) {}
+      return {
+        el: el,
+        inPortal: inPortal,
+        fold: r.bottom < 0 ? 'above' : (r.top > window.innerHeight ? 'below' : 'in')
+      };
     });
     var ordered = Logic.viewportFirst(folded);
+    ordered.sort(function (a, b) {
+      return (a.inPortal === b.inPortal) ? 0 : (a.inPortal ? -1 : 1);
+    });
     var elements = [];
     var omitted = snapshotTruncated ? Math.max(0, nodes.length - candidates.length) : 0;
     if (state.refUrl !== location.href) {
@@ -2810,7 +2879,9 @@
     });
 
     var excerptRoot = dialog || document.querySelector('main') || document.body;
-    var excerpt = excerptRoot ? Logic.cleanText((excerptRoot.innerText || '').slice(0, 20000), Logic.MAX_EXCERPT) : '';
+    var excerptResult = extractCleanExcerpt(excerptRoot, Logic.MAX_EXCERPT);
+    var excerpt = excerptResult.text;
+    var hiddenTextPruned = excerptResult.pruned;
     if (excerpt.length < 120 && state.openRoots.length) {
       var shadowExcerpt = shadowTextSnippet(state.openRoots, Math.max(200, Logic.MAX_EXCERPT - excerpt.length));
       if (shadowExcerpt) {
@@ -2934,30 +3005,56 @@
       /* Page summary withheld at the source on customer pages:
        * excerpt text would repeat the filled name/address/NID. */
       excerpt: customerDataPage ? '' : excerpt,
+      hiddenTextPruned: hiddenTextPruned,
+      busy: isPageBusy(),
       handover: collectHandoverProbe(),
       mutations: drainMutationSummary(),
       omitted: omitted
     };
   }
 
+  function isPageBusy() {
+    try {
+      var busySel = '[aria-busy="true"], [role="progressbar"], .spinner, .loader, .loading-spinner, .skeleton, [data-loading="true"]';
+      var nodes = document.querySelectorAll(busySel);
+      for (var i = 0; i < nodes.length && i < 40; i++) {
+        var n = nodes[i];
+        if (!n || isOverlayNode(n)) continue;
+        if (isVisible(n)) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function settle() {
     return new Promise(function (resolve) {
       var done = false;
       var quiet = null;
+      var started = Date.now();
+      var hardMax = 2600;
       var finish = function () {
         if (done) return; done = true;
         try { observer.disconnect(); } catch (e) {}
         resolve();
       };
-      var observer = new MutationObserver(function () {
+      var scheduleQuiet = function (ms) {
         clearTimeout(quiet);
-        quiet = setTimeout(finish, 250);
+        quiet = setTimeout(function () {
+          if (isPageBusy() && (Date.now() - started) < hardMax - 200) {
+            scheduleQuiet(220);
+            return;
+          }
+          finish();
+        }, ms);
+      };
+      var observer = new MutationObserver(function () {
+        scheduleQuiet(250);
       });
       try {
         observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
       } catch (e) { resolve(); return; }
-      quiet = setTimeout(finish, 180); /* adaptive: quiet page settles fast */
-      setTimeout(finish, 2000);
+      scheduleQuiet(180); /* adaptive: quiet page settles fast */
+      setTimeout(finish, hardMax);
     });
   }
 
@@ -3390,6 +3487,37 @@
         if (action.ref) {
           var rv = revalidate(action, snapshotId);
           if (rv.decision === 'stale') return { ok: false, stale: true, reason: rv.reason };
+          var nestedScroller = null;
+          var cur = rv.el;
+          while (cur && cur !== document.body && cur !== document.documentElement) {
+            try {
+              var viewS = (cur.ownerDocument && cur.ownerDocument.defaultView) || window;
+              var stS = viewS.getComputedStyle(cur);
+              if (stS && /(auto|scroll|overlay)/i.test(String(stS.overflowY || stS.overflow || '')) &&
+                  (Number(cur.scrollHeight) || 0) > (Number(cur.clientHeight) || 0) + 12) {
+                nestedScroller = cur;
+                break;
+              }
+            } catch (e) {}
+            cur = parentOrHost(cur);
+          }
+          if (nestedScroller && action.dir) {
+            var ndelta = (action.dir === 'up' ? -1 : 1) * Math.round((nestedScroller.clientHeight || 300) * 0.8);
+            var nbeh = Logic.scrollBehavior(reducedMotion());
+            try {
+              if (typeof nestedScroller.scrollBy === 'function') {
+                nestedScroller.scrollBy({ top: ndelta, behavior: nbeh });
+              } else {
+                nestedScroller.scrollTop = (Number(nestedScroller.scrollTop) || 0) + ndelta;
+              }
+            } catch (e) {
+              nestedScroller.scrollTop = (Number(nestedScroller.scrollTop) || 0) + ndelta;
+            }
+            await waitScrollSettle(null);
+            await settle();
+            scheduleCursorHide();
+            return { ok: true, change: Logic.classifyChange(before, pageState()) };
+          }
           await ensureVisible(rv.el);
           if (stopped()) return { ok: false, stopped: true, change: 'error' };
           var sc = elementCenter(rv.el);
@@ -3442,6 +3570,175 @@
           });
         }
         if (stopped()) return { ok: false, stopped: true, change: 'error' };
+        scheduleCursorHide();
+        return { ok: true, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'press_key') {
+        var keySpec = Logic.ALLOWED_KEYS && Logic.ALLOWED_KEYS[String(action.key || '').trim().toLowerCase()];
+        if (!keySpec && action.key === ' ') keySpec = Logic.ALLOWED_KEYS.space;
+        if (!keySpec) return { ok: false, error: 'bad-key', change: 'error' };
+        var kEl = null;
+        if (action.ref != null) {
+          var kCheck = revalidate(action, snapshotId);
+          if (kCheck.decision === 'stale') return { ok: false, stale: true, reason: kCheck.reason };
+          kEl = kCheck.el;
+          if (Logic.isSecretElement(describe(kEl, action.ref))) {
+            return { ok: false, blocked: 'secret-field', change: 'error' };
+          }
+          await ensureVisible(kEl);
+          try { kEl.focus(); } catch (e) {}
+        } else {
+          kEl = document.activeElement || document.body;
+          if (kEl && kEl !== document.body && kEl !== document.documentElement &&
+              Logic.isSecretElement(describe(kEl, 0))) {
+            return { ok: false, blocked: 'secret-field', change: 'error' };
+          }
+        }
+        var kTarget = kEl || document.body;
+        var kEvt = {
+          key: keySpec.key, code: keySpec.code,
+          keyCode: keySpec.keyCode, which: keySpec.keyCode,
+          bubbles: true, cancelable: true
+        };
+        try {
+          kTarget.dispatchEvent(new KeyboardEvent('keydown', kEvt));
+          if (keySpec.key === 'Enter' || keySpec.key === ' ') {
+            kTarget.dispatchEvent(new KeyboardEvent('keypress', kEvt));
+          }
+          kTarget.dispatchEvent(new KeyboardEvent('keyup', kEvt));
+        } catch (e) {}
+        if (keySpec.key === 'Escape' && kTarget && typeof kTarget.blur === 'function') {
+          try { kTarget.blur(); } catch (e) {}
+        }
+        await settle();
+        scheduleCursorHide();
+        return { ok: true, key: keySpec.key, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'click_at') {
+        var vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+        var vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+        var vx = action.normalized ? Math.round((action.x / 1000) * vw) : Math.round(action.x);
+        var vy = action.normalized ? Math.round((action.y / 1000) * vh) : Math.round(action.y);
+        vx = Math.max(0, Math.min(vw - 1, vx));
+        vy = Math.max(0, Math.min(vh - 1, vy));
+        var hitAt = null;
+        try {
+          hitAt = document.elementFromPoint(vx, vy);
+          if (hitAt && hitAt.shadowRoot && typeof hitAt.shadowRoot.elementFromPoint === 'function') {
+            var innerHit = hitAt.shadowRoot.elementFromPoint(vx, vy);
+            if (innerHit) hitAt = innerHit;
+          }
+          if (hitAt && (hitAt.tagName || '').toLowerCase() === 'iframe') {
+            try {
+              var fDoc = hitAt.contentDocument;
+              var fRect = hitAt.getBoundingClientRect();
+              if (fDoc && typeof fDoc.elementFromPoint === 'function') {
+                var fHit = fDoc.elementFromPoint(vx - fRect.left, vy - fRect.top);
+                if (fHit) hitAt = fHit;
+              }
+            } catch (e) {
+              return { ok: false, reason: 'cross-origin-iframe', coords: { x: vx, y: vy }, change: 'no_change' };
+            }
+          }
+        } catch (e) {}
+        if (hitAt && !isOverlayNode(hitAt)) {
+          var hitDesc = describe(hitAt, 0);
+          if (Logic.isSecretElement(hitDesc)) {
+            return { ok: false, blocked: 'secret-field', change: 'error' };
+          }
+          if (Logic.isPaymentElement && Logic.isPaymentElement(hitDesc)) {
+            return { ok: false, blocked: 'payment-element', change: 'error' };
+          }
+          placeCursor({ x: vx, y: vy });
+          setCursorState('arrive-click');
+          await pressEffect(vx, vy);
+          nativeClick(hitAt);
+          await settle();
+          scheduleCursorHide();
+          return { ok: true, coords: { x: vx, y: vy }, change: Logic.classifyChange(before, pageState()) };
+        }
+        return { ok: false, reason: 'no-element-at-point', coords: { x: vx, y: vy }, change: 'no_change' };
+      }
+      if (action.a === 'hover') {
+        var hCheck = revalidate(action, snapshotId);
+        if (hCheck.decision === 'stale') return { ok: false, stale: true, reason: hCheck.reason };
+        var hEl = hCheck.el;
+        await ensureVisible(hEl);
+        if (stopped()) { hideCursorNow(); return { ok: false, stopped: true, change: 'error' }; }
+        var hPoint = elementCenter(hEl);
+        showRing(hEl);
+        await glideTo(hPoint.x, hPoint.y);
+        placeCursor(hPoint);
+        var hOpts = { bubbles: true, cancelable: true, view: (hEl.ownerDocument && hEl.ownerDocument.defaultView) || window, clientX: hPoint.x, clientY: hPoint.y };
+        try {
+          if (typeof PointerEvent === 'function') {
+            hEl.dispatchEvent(new PointerEvent('pointerover', hOpts));
+            hEl.dispatchEvent(new PointerEvent('pointerenter', Object.assign({}, hOpts, { bubbles: false })));
+          }
+          hEl.dispatchEvent(new MouseEvent('mouseover', hOpts));
+          hEl.dispatchEvent(new MouseEvent('mouseenter', Object.assign({}, hOpts, { bubbles: false })));
+          hEl.dispatchEvent(new MouseEvent('mousemove', hOpts));
+        } catch (e) {}
+        await settle();
+        scheduleCursorHide();
+        return { ok: true, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'select_option') {
+        var sCheck = revalidate(action, snapshotId);
+        if (sCheck.decision === 'stale') return { ok: false, stale: true, reason: sCheck.reason };
+        var sEl = sCheck.el;
+        if (Logic.isSecretElement(describe(sEl, action.ref))) {
+          return { ok: false, blocked: 'secret-field', change: 'error' };
+        }
+        await ensureVisible(sEl);
+        if (stopped()) { hideCursorNow(); return { ok: false, stopped: true, change: 'error' }; }
+        var wantVal = String(action.value || '').trim().toLowerCase();
+        var wantLbl = String(action.label || action.value || '').trim().toLowerCase();
+        var sTag = (sEl.tagName || '').toLowerCase();
+        if (sTag === 'select') {
+          var matchedOpt = null;
+          for (var oi = 0; oi < (sEl.options || []).length; oi++) {
+            var opt = sEl.options[oi];
+            var ov = String(opt.value || '').trim().toLowerCase();
+            var ot = String(opt.textContent || opt.label || '').trim().toLowerCase();
+            if ((wantVal && ov === wantVal) || (wantLbl && ot === wantLbl)) {
+              matchedOpt = opt;
+              break;
+            }
+          }
+          if (!matchedOpt) {
+            for (var oj = 0; oj < (sEl.options || []).length; oj++) {
+              var opt2 = sEl.options[oj];
+              var ot2 = String(opt2.textContent || opt2.label || '').trim().toLowerCase();
+              if (wantLbl && ot2.indexOf(wantLbl) !== -1) { matchedOpt = opt2; break; }
+            }
+          }
+          if (!matchedOpt) return { ok: false, reason: 'option-not-found', change: 'no_change' };
+          sEl.value = matchedOpt.value;
+          sEl.dispatchEvent(new Event('input', { bubbles: true }));
+          sEl.dispatchEvent(new Event('change', { bubbles: true }));
+          await settle();
+          scheduleCursorHide();
+          return { ok: true, change: Logic.classifyChange(before, pageState()) };
+        }
+        /* ARIA combobox / listbox fallback */
+        nativeClick(sEl);
+        await new Promise(function (r) { setTimeout(r, 180); });
+        var options = document.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"]');
+        var hitOpt = null;
+        for (var okIdx = 0; okIdx < options.length; okIdx++) {
+          var oel = options[okIdx];
+          if (isOverlayNode(oel) || !isVisible(oel)) continue;
+          var txt = Logic.cleanText(oel.innerText || oel.textContent || '', 120).toLowerCase();
+          var dv = String((oel.getAttribute && oel.getAttribute('data-value')) || '').trim().toLowerCase();
+          if ((wantVal && dv === wantVal) || (wantLbl && (txt === wantLbl || txt.indexOf(wantLbl) !== -1))) {
+            hitOpt = oel;
+            break;
+          }
+        }
+        if (!hitOpt) return { ok: false, reason: 'option-not-found', change: 'no_change' };
+        nativeClick(hitOpt);
+        await settle();
         scheduleCursorHide();
         return { ok: true, change: Logic.classifyChange(before, pageState()) };
       }
@@ -3528,7 +3825,11 @@
           nativeClick(el);
           await settle();
           scheduleCursorHide();
-          return { ok: true, change: Logic.classifyChange(before, pageState()) };
+          return {
+            ok: true,
+            coords: { x: Math.round(point.x), y: Math.round(point.y) },
+            change: Logic.classifyChange(before, pageState())
+          };
         }
         setCursorState('arrive-type');
         /* Focus, then revalidate: focus handlers can swap the field. */
@@ -3556,8 +3857,8 @@
         var after = pageState();
         after.valueSet = typed;
         return typed
-          ? { ok: true, change: Logic.classifyChange(before, after) }
-          : { ok: false, reason: 'value-not-set', change: 'error' };
+          ? { ok: true, coords: { x: Math.round(point.x), y: Math.round(point.y) }, change: Logic.classifyChange(before, after) }
+          : { ok: false, reason: 'value-not-set', coords: { x: Math.round(point.x), y: Math.round(point.y) }, change: 'error' };
       }
       return { ok: false, error: 'unsupported-in-content:' + action.a };
     } catch (err) {
@@ -3800,6 +4101,166 @@
         deadline: typeof msg.deadline === 'number' ? msg.deadline : 0
       }).then(sendResponse);
       return true;
+    }
+    if (msg.type === 'webmcp-discover') {
+      try {
+        var mc = typeof navigator !== 'undefined' ? navigator.modelContext : null;
+        if (!mc) { sendResponse({ ok: true, supported: false, tools: [] }); return; }
+        var getter = typeof mc.getTools === 'function' ? mc.getTools()
+          : (typeof mc.listTools === 'function' ? mc.listTools() : null);
+        Promise.resolve(getter || []).then(function (raw) {
+          var list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.tools) ? raw.tools : []);
+          sendResponse({
+            ok: true,
+            supported: true,
+            origin: location.origin,
+            tools: Logic.sanitizeWebMcpTools(list, location.origin)
+          });
+        }).catch(function () {
+          sendResponse({ ok: true, supported: true, origin: location.origin, tools: [] });
+        });
+        return true;
+      } catch (e) {
+        sendResponse({ ok: false, supported: false, tools: [] });
+        return;
+      }
+    }
+    if (msg.type === 'webmcp-call') {
+      var toolName = typeof msg.tool === 'string' ? msg.tool.trim() : '';
+      if (!/^[a-zA-Z0-9._-]{1,64}$/.test(toolName)) {
+        sendResponse({ ok: false, error: 'bad-tool' });
+        return;
+      }
+      if (msg.expectedOrigin && location.origin !== msg.expectedOrigin) {
+        sendResponse({ ok: false, error: 'origin-mismatch' });
+        return;
+      }
+      try {
+        var mcCall = typeof navigator !== 'undefined' ? navigator.modelContext : null;
+        if (!mcCall || (typeof mcCall.executeTool !== 'function' && typeof mcCall.callTool !== 'function')) {
+          sendResponse({ ok: false, error: 'webmcp-unavailable' });
+          return;
+        }
+        var args = (msg.args && typeof msg.args === 'object' && !Array.isArray(msg.args)) ? msg.args : {};
+        var invoker = typeof mcCall.executeTool === 'function'
+          ? mcCall.executeTool(toolName, args)
+          : mcCall.callTool(toolName, args);
+        Promise.resolve(invoker).then(function (out) {
+          var safeText = '';
+          try {
+            safeText = Logic.cleanText(Logic.redactSensitiveText(
+              Logic.redactCustomerText(typeof out === 'string' ? out : JSON.stringify(out || {}))), 800);
+          } catch (e) {}
+          sendResponse({ ok: true, result: safeText });
+        }).catch(function () {
+          sendResponse({ ok: false, error: 'webmcp-call-failed' });
+        });
+        return true;
+      } catch (e) {
+        sendResponse({ ok: false, error: 'webmcp-call-failed' });
+        return;
+      }
+    }
+    if (msg.type === 'select-cascade') {
+      var ref = Number(msg.ref);
+      var entry = isFinite(ref) && ref >= 1 ? state.refs.get(ref) : null;
+      var srcEl = entry && entry.el && entry.el.isConnected ? entry.el : null;
+      if (!srcEl || (srcEl.tagName || '').toLowerCase() !== 'select') {
+        sendResponse({ ok: false, error: 'select-not-found' });
+        return;
+      }
+      var nextSel = null;
+      if (typeof msg.nextRef === 'number' && state.refs.get(msg.nextRef)) {
+        nextSel = state.refs.get(msg.nextRef).el;
+      } else if (typeof msg.nextSelector === 'string' && msg.nextSelector.length < 160) {
+        try { nextSel = document.querySelector(msg.nextSelector); } catch (e) { nextSel = null; }
+      }
+      var countRealOptions = function (sel) {
+        if (!sel || !sel.options) return 0;
+        var c = 0;
+        for (var i = 0; i < sel.options.length; i++) {
+          var v = String(sel.options[i].value || '').trim();
+          var t = String(sel.options[i].textContent || '').trim();
+          if (v && v !== '-1' && !/(select|choose|বেছে নিন|নির্বাচন করুন)/i.test(t)) c++;
+        }
+        return c;
+      };
+      var beforeOpts = nextSel ? countRealOptions(nextSel) : 0;
+      var beforeSig = nextSel ? Array.prototype.map.call(nextSel.options || [], function (o) { return o.value; }).slice(0, 20).join('|') : '';
+      var wantV = String(msg.value || '').trim().toLowerCase();
+      var wantL = String(msg.label || msg.value || '').trim().toLowerCase();
+      var hit = null;
+      for (var oi = 0; oi < (srcEl.options || []).length; oi++) {
+        var opt = srcEl.options[oi];
+        var ov = String(opt.value || '').trim().toLowerCase();
+        var ot = String(opt.textContent || opt.label || '').trim().toLowerCase();
+        if ((wantV && ov === wantV) || (wantL && (ot === wantL || ot.indexOf(wantL) !== -1))) {
+          hit = opt;
+          break;
+        }
+      }
+      if (!hit) { sendResponse({ ok: false, error: 'option-not-found' }); return; }
+      srcEl.value = hit.value;
+      srcEl.dispatchEvent(new Event('input', { bubbles: true }));
+      srcEl.dispatchEvent(new Event('change', { bubbles: true }));
+      var maxWait = Math.max(400, Math.min(6000, Number(msg.timeoutMs) || 3500));
+      var started = Date.now();
+      var finished = false;
+      var finish = function (loaded) {
+        if (finished) return;
+        finished = true;
+        if (obs) { try { obs.disconnect(); } catch (e) {} }
+        clearTimeout(hardTimer);
+        sendResponse({
+          ok: true,
+          loaded: !!loaded,
+          waitedMs: Date.now() - started,
+          nextOptionCount: nextSel ? countRealOptions(nextSel) : null
+        });
+      };
+      if (!nextSel) {
+        setTimeout(function () { finish(true); }, 350);
+        return true;
+      }
+      var checkNext = function () {
+        var curCount = countRealOptions(nextSel);
+        var curSig = Array.prototype.map.call(nextSel.options || [], function (o) { return o.value; }).slice(0, 20).join('|');
+        if (curCount > 0 && (curCount !== beforeOpts || curSig !== beforeSig)) {
+          finish(true);
+        }
+      };
+      var obs = null;
+      try {
+        obs = new MutationObserver(checkNext);
+        obs.observe(nextSel, { childList: true, subtree: true, attributes: true });
+      } catch (e) {}
+      var hardTimer = setTimeout(function () { finish(countRealOptions(nextSel) > 0); }, maxWait);
+      return true;
+    }
+    if (msg.type === 'list-cross-origin-frames') {
+      var xFrames = [];
+      try {
+        var iframes = document.querySelectorAll('iframe');
+        for (var fi = 0; fi < iframes.length && xFrames.length < 15; fi++) {
+          var fr = iframes[fi];
+          var isCross = false;
+          try { if (!fr.contentDocument) isCross = true; } catch (e) { isCross = true; }
+          if (!isCross) continue;
+          var r = fr.getBoundingClientRect ? fr.getBoundingClientRect() : null;
+          if (!r || r.width < 20 || r.height < 20) continue;
+          var fOrigin = '';
+          try { fOrigin = new URL(fr.getAttribute('src') || '', location.href).origin; } catch (e) {}
+          if (!fOrigin || fOrigin === 'null') continue;
+          xFrames.push({
+            origin: fOrigin,
+            title: Logic.cleanText(fr.getAttribute('title') || fr.getAttribute('name') || '', 60),
+            x: Math.round(r.left), y: Math.round(r.top),
+            w: Math.round(r.width), h: Math.round(r.height)
+          });
+        }
+      } catch (e) {}
+      sendResponse({ ok: true, frames: xFrames });
+      return;
     }
   });
 })();

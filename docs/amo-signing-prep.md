@@ -1,13 +1,13 @@
 # AMO Signing প্রস্তুতি — Unlisted (Self-distributed) XPI
 
-> ডেভেলপার: faridahmed6682-bussiness · Gecko ID: `desktop@farid.browseragent` · Firefox desktop ন্যূনতম 140.0, Firefox Android ন্যূনতম 142.0। লক্ষ্য: Mozilla Add-ons (AMO) থেকে **unlisted** হিসেবে সাইন করিয়ে signed `.xpi` নেওয়া, যাতে Firefox Android (Galaxy A07) ও Firefox desktop-এ স্থায়ীভাবে ইনস্টল করা যায়। এটি সম্পূর্ণ **ফ্রি** — কোনো কার্ড/পেমেন্ট লাগে না।
+> ডেভেলপার: faridahmed6682-bussiness · Gecko ID: `desktop@farid.browseragent` · Firefox desktop ন্যূনতম 140.0। লক্ষ্য: Mozilla Add-ons (AMO) থেকে **unlisted** হিসেবে সাইন করিয়ে signed `.xpi` নেওয়া, যাতে Firefox desktop-এ স্থায়ীভাবে ইনস্টল করা যায়। এটি সম্পূর্ণ **ফ্রি** — কোনো কার্ড/পেমেন্ট লাগে না।
 
 ## ১. ধারণাটা সহজভাবে
 
 - Firefox শুধু **Mozilla-সাইন করা** এক্সটেনশন স্থায়ীভাবে ইনস্টল করতে দেয়।
 - **Listed** = AMO-র পাবলিক দোকানে প্রকাশিত (সবার জন্য)।
 - **Unlisted / self-distributed** = দোকানে দেখা যাবে না, শুধু সাইন করা ফাইলটি আপনি নিজে বিতরণ/ইনস্টল করবেন। আমাদের জন্য এটাই যথেষ্ট এবং সহজ।
-- সাইন করা ফাইলটি Firefox Android-এ "Install Extension from File" দিয়ে ইনস্টল হয় (দেখুন `install-guide.md`)।
+- সাইন করা ফাইলটি Firefox desktop-এ স্থায়ীভাবে ইনস্টল হয় (দেখুন `install-guide.md`)।
 
 ## ২. ফ্রি AMO অ্যাকাউন্ট তৈরি
 
@@ -30,16 +30,13 @@
   "gecko": {
     "id": "desktop@farid.browseragent",
     "strict_min_version": "140.0"
-  },
-  "gecko_android": {
-    "strict_min_version": "142.0"
   }
 }
 ```
 
 - `gecko.id` একবার ঠিক করলে **সারাজীবন একই রাখতে হবে** — বদলালে সেটি নতুন এক্সটেনশন হিসেবে গণ্য হবে, আগের ইনস্টলের উপর আপডেট হবে না, সেটিংস/key হারাবে।
 - ID-র ফরম্যাট: ইমেইলের মতো (`নাম@ডোমেইন`) অথবা `{UUID}` আকারে। নিজের নিয়ন্ত্রণে থাকা ডোমেইন/নাম ব্যবহার করা ভালো।
-- `gecko_android` অংশটি Firefox Android সমর্থনের ঘোষণা — এটি না থাকলে Android-এ ইনস্টল/সামঞ্জস্য নিয়ে সমস্যা হতে পারে। `strict_min_version` উপরের মতোই রাখুন: Firefox desktop `140.0`, Firefox Android `142.0` — এগুলোই `build.mjs`-এর manifest-এ বসানো আসল মান।
+- `strict_min_version` উপরের মতোই রাখুন: Firefox desktop `140.0` — এটাই `build.mjs`-এর manifest-এ বসানো আসল মান।
 
 ### (খ) Data collection permissions — ডেটা সংগ্রহের ঘোষণা
 
@@ -89,7 +86,7 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
    (কেন `<all_urls>`, ডেটা কোথায় যায়, কীভাবে পরীক্ষা করবেন)। নিজের
    key reviewer-কে দেবেন না — reviewer নিজের key বসিয়ে পরীক্ষা করবেন।
    Privacy policy URL হিসেবে দিন: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
-7. জমা সম্পন্ন হলে validation/review শেষে **signed `.xpi`** ডাউনলোডের লিংক পাবেন (Developer Hub → আপনার add-on → Versions)। সেটিই ফোনে ইনস্টল করার ফাইল।
+7. জমা সম্পন্ন হলে validation/review শেষে **signed `.xpi`** ডাউনলোডের লিংক পাবেন (Developer Hub → আপনার add-on → Versions)। সেটিই Firefox desktop-এ স্থায়ীভাবে ইনস্টল করার ফাইল।
 
 ## ৫. Source submission — আমাদের অবস্থান
 
@@ -109,7 +106,7 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 
 - [ ] `version` আগের signed সংস্করণের চেয়ে বেশি
 - [ ] `gecko.id` অপরিবর্তিত (`desktop@farid.browseragent`)
-- [ ] `gecko_android` ঘোষণা আছে (desktop `140.0` / Android `142.0`)
+- [ ] `gecko.id` অপরিবর্তিত (`desktop@farid.browseragent`, Firefox desktop `140.0`)
 - [ ] `data_collection_permissions` required = `websiteContent` + `browsingActivity` + `websiteActivity` + `searchTerms` + `authenticationInfo` + `personallyIdentifyingInfo` (দোকান/স্ক্যান/ছবি), optional = `personalCommunications` (ভয়েস), privacy policy-র সঙ্গে মিলিয়ে
 - [ ] **ভয়েসের ঘোষণা + gate যাচাই** — `personalCommunications` `optional`-এ আছে এবং runtime `permissions.request`/`getAll` gate (প্যানেল মাইক/Live/mini মাইক, fail-closed) কাজ করছে (উপরে §৩খ দেখুন)
 - [ ] Privacy policy URL: https://github.com/faridahmed6682-bussiness/desktop-agent-extension/blob/main/docs/privacy-policy.md
@@ -117,4 +114,4 @@ Firefox-এর নতুন নিয়মে ডেটা সংগ্রহ�
 - [ ] ZIP-এর root-এ `manifest.json`; কোনো key/.env/গোপন ফাইল নেই
 - [ ] Firefox desktop-এ temporary add-on হিসেবে পরীক্ষা করা হয়েছে
 - [ ] Reviewer নোট হালনাগাদ
-- [ ] Signed `.xpi` ডাউনলোড করে Galaxy A07-তে ইনস্টল পরীক্ষা
+- [ ] Signed `.xpi` ডাউনলোড করে Firefox desktop-এ ইনস্টল পরীক্ষা

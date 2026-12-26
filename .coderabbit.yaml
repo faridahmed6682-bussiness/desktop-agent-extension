@@ -32,11 +32,10 @@ reviews:
     path_filters:
       - '!dist/**'
       - '!**/*.zip'
-      - '!**/*.crx'
   path_instructions:
     - path: 'src/**'
       instructions: >-
-        Browser extension code (Chrome/Firefox/Lemur). Flag anything
+        Browser extension code (Chrome/Edge/Firefox). Flag anything
         that could leak an API key into logs, storage, or a page;
         anything that weakens the secret gate; and DOM/agent actions
         that run without a user-visible stop path.

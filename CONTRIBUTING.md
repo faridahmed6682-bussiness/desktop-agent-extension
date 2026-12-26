@@ -8,7 +8,7 @@ No dependencies and no `npm install`:
 
 ```sh
 node --test tests/*.test.mjs   # unit tests (Node 20+)
-node build.mjs                   # dist/chrome + dist/firefox + dist/android
+node build.mjs                   # dist/chrome + dist/firefox
 ```
 
 `web-ext lint` is optional and only run in CI if already available;

@@ -11,10 +11,12 @@
 <header class="app-header">
   <div class="brand">
     <div class="brand-mark" aria-hidden="true">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="16" rx="3"/>
-        <path d="M3 9h18"/>
-        <path d="M10 14l2.5 2.5L16 13"/>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M3.6 9h16.8"/>
+        <path d="M3.6 15h16.8"/>
+        <path d="M12 3a14 14 0 0 1 0 18"/>
+        <path d="M12 3a14 14 0 0 0 0 18"/>
       </svg>
     </div>
     <div class="brand-text">
@@ -29,46 +31,84 @@
   </div>
 </header>
 
-<nav class="mode-tabs" role="tablist" aria-label="কাজের ধরন">
-  <button type="button" role="tab" data-mode-tab="browser" aria-selected="true" class="mode-tab on">🌐 ব্রাউজার</button>
-  <button type="button" role="tab" data-mode-tab="coding" aria-selected="false" class="mode-tab">💻 কোডিং</button>
-  <button type="button" role="tab" data-mode-tab="website" aria-selected="false" class="mode-tab">🏗️ ওয়েবসাইট</button>
-  <button type="button" role="tab" data-mode-tab="shop" aria-selected="false" class="mode-tab">🖥️ দোকান</button>
-</nav>
 <main class="app-main">
   <div class="stage-column">
     <section class="panel-section log-section" aria-label="লগ">
       <div id="first-run-guide" class="guide-card" hidden>
-        <h2>স্বাগতম! ৩ ধাপে শুরু করুন</h2>
+        <h2>স্বাগতম! এক চ্যাটেই সব কাজ</h2>
         <ol>
-          <li>নিচে সেটিংসে <b>পেয়ারিং কোড</b> দিয়ে সার্ভারে লগইন করুন — তাহলে ফ্রি লেনেই কাজ চলবে, নিজের চাবি লাগবে না।</li>
-          <li>উপরে ধরন বেছে নিন: <b>ব্রাউজার</b> (পেজে কাজ), <b>কোডিং</b> বা <b>ওয়েবসাইট</b> বানানো।</li>
-          <li>বড় মাইকে বাংলায় বলুন বা লিখুন, তারপর <b>শুরু করুন</b> চাপুন। থামাতে সবসময় <b>থামুন</b> বোতাম আছে।</li>
+          <li>সেটিংসে নিজের API চাবি বা <b>পেয়ারিং কোড</b> বসান — তথ্য এই কম্পিউটারেই থাকে।</li>
+          <li>একটাই চ্যাটে বলুন বা নিচের টুল বাটনে চাপুন: <b>ফর্ম পূরণ</b>, <b>ছবি</b>, <b>PDF</b>, <b>স্ক্যান</b>, <b>প্রিন্ট</b>, <b>কোড</b> বা <b>ওয়েবসাইট</b>।</li>
+          <li>পাসওয়ার্ড/OTP/CAPTCHA/পেমেন্ট ধাপে এজেন্ট থেমে যাবে — ওগুলো নিজে করবেন।</li>
         </ol>
         <button id="guide-done" type="button" class="btn-secondary">বুঝেছি, শুরু করি</button>
       </div>
       <div id="plan-bar" class="plan-bar" hidden aria-live="polite"></div>
       <div id="checkpoint-card" class="checkpoint-card" hidden role="region" aria-label="আগের কাজের চেকপয়েন্ট"></div>
       <section id="browser-live" class="browser-live" aria-label="লাইভ ব্রাউজার প্রিভিউ">
-        <div class="live-head">
-          <span id="working-pulse" class="working-pulse" aria-hidden="true"></span>
-          <span id="working-text" role="status">প্রস্তুত</span>
+        <div class="live-head live-card-head">
+          <div class="live-icon-tile" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3.6 9h16.8"/>
+              <path d="M3.6 15h16.8"/>
+              <path d="M12 3a14 14 0 0 1 0 18"/>
+              <path d="M12 3a14 14 0 0 0 0 18"/>
+            </svg>
+          </div>
+          <div class="live-title-stack">
+            <span class="live-card-title">Browser</span>
+            <span class="live-status-row">
+              <span id="working-pulse" class="working-pulse" aria-hidden="true"></span>
+              <span id="working-text" role="status">প্রস্তুত</span>
+            </span>
+          </div>
           <span class="live-spacer"></span>
-          <button id="pause-btn" type="button" class="btn-ghost btn-compact" disabled aria-label="কাজে বিরতি দিন বা আবার শুরু করুন">⏸ বিরতি</button>
-          <button id="open-browser" type="button" class="btn-ghost btn-compact" aria-label="কাজের ব্রাউজার ট্যাব খুলুন, নিজে চালান">🌐 ব্রাউজার খুলুন</button>
+          <div class="live-head-tools">
+            <button id="preview-refresh-btn" type="button" class="btn-icon" title="প্রিভিউ রিফ্রেশ করুন" aria-label="প্রিভিউ রিফ্রেশ করুন">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            </button>
+            <button id="preview-copy-url" type="button" class="btn-icon" title="পেজের ঠিকানা কপি করুন" aria-label="পেজের ঠিকানা কপি করুন">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <button id="pause-btn" type="button" class="btn-ghost btn-compact" disabled aria-label="কাজে বিরতি দিন বা আবার শুরু করুন">⏸ বিরতি</button>
+          </div>
         </div>
         <div class="preview-card">
-          <img id="preview-img" class="preview-img" alt="কাজের পেজের লাইভ প্রিভিউ" hidden>
-          <div class="preview-meta">
-            <img id="preview-favicon" class="preview-favicon" alt="" width="16" height="16" hidden>
-            <span id="preview-title" class="preview-title">কোনো পেজ বেছে নেওয়া হয়নি</span>
+          <div class="preview-viewport">
+            <img id="preview-img" class="preview-img" alt="কাজের পেজের লাইভ প্রিভিউ" hidden>
+            <div class="preview-placeholder" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2.5" y="4" width="19" height="16" rx="3"/>
+                <path d="M2.5 9h19"/>
+                <circle cx="6" cy="6.5" r="0.8" fill="currentColor" stroke="none"/>
+                <circle cx="8.8" cy="6.5" r="0.8" fill="currentColor" stroke="none"/>
+              </svg>
+            </div>
           </div>
-          <p id="preview-url" class="preview-url">—</p>
+          <div class="preview-info">
+            <div class="preview-meta">
+              <img id="preview-favicon" class="preview-favicon" alt="" width="16" height="16" hidden>
+              <span id="preview-title" class="preview-title">কোনো পেজ বেছে নেওয়া হয়নি</span>
+            </div>
+            <p id="preview-url" class="preview-url">—</p>
+          </div>
         </div>
         <ol id="step-timeline" class="step-timeline" aria-label="ধাপের তালিকা"></ol>
+        <div class="live-footer-actions">
+          <button id="open-browser" type="button" class="btn-open-browser" aria-label="কাজের ব্রাউজার ট্যাব খুলুন, নিজে চালান">ব্রাউজার খুলুন</button>
+        </div>
       </section>
-      <section id="coding-workspace" class="coding-workspace" hidden aria-label="কোডিং ও GitHub ওয়ার্কস্পেস">
-        <div class="cw-card" id="gh-auth-card">
+      <section id="chat-tool-sheet" class="chat-tool-sheet" hidden role="region" aria-label="চ্যাট টুল">
+        <div class="chat-tool-head">
+          <div class="chat-tool-meta">
+            <h2 id="chat-tool-title" class="chat-tool-title">চ্যাট টুল</h2>
+            <p id="chat-tool-sub" class="chat-tool-sub">কাজ শেষে বন্ধ করুন বা চ্যাটে নতুন নির্দেশ লিখুন।</p>
+          </div>
+          <button id="chat-tool-close" type="button" class="btn-ghost btn-compact chat-tool-close" aria-label="টুল কার্ড বন্ধ করুন">✕ বন্ধ</button>
+        </div>
+        <section id="coding-workspace" class="coding-workspace" hidden aria-label="কোডিং ও GitHub ওয়ার্কস্পেস">
+        <div class="cw-card" id="gh-auth-card" data-coding-tool="auth">
           <div class="live-head">
             <h2 class="cw-title">GitHub সরাসরি</h2>
             <span class="live-spacer"></span>
@@ -126,7 +166,7 @@
           </div>
         </div>
 
-        <div class="cw-card" id="hybrid-card">
+        <div class="cw-card" id="hybrid-card" data-coding-tool="website">
           <div class="live-head"><h2 class="cw-title">🏗️ বাইরের বিল্ডার দিয়ে ওয়েবসাইট</h2></div>
           <p class="hint">বাংলায় বলুন → prompt তৈরি হবে → নিজের account-এ builder site-এ নিজে পাঠান (login/CAPTCHA/payment নিজে) → ZIP download বা GitHub sync → এখানে ZIP import করে নিজের repo-তে push → fix লাগলে নিজের coding agent।</p>
           <select id="hybrid-builder" aria-label="বিল্ডার বেছে নিন"></select>
@@ -146,7 +186,7 @@
           </div>
         </div>
 
-        <div class="cw-card cw-workbench">
+        <div class="cw-card cw-workbench" data-coding-tool="coding">
           <div class="cw-tree-pane">
             <input id="file-tree-filter" type="search" placeholder="ফাইল খুঁজুন…" aria-label="ফাইল খুঁজুন">
             <ul id="file-tree" class="file-tree" aria-label="ফাইল ট্রি"></ul>
@@ -189,7 +229,7 @@
       </section>
       
       <section id="shop-section" class="shop-section" hidden aria-label="কম্পিউটার দোকানের টুল">
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="form">
           <h2 class="cw-title">🖥️ কম্পিউটার দোকান — আবেদন ও ফর্ম</h2>
           <p class="hint">শনাক্ত হওয়া কাস্টমার-তথ্যের পেজে ঘরের মান, radio/checkbox/select-এর বাছাই, পেজের লেখা ও স্ক্রিনশট AI মডেলে পাঠানো হয় না। শনাক্তকরণ ঘরের লেবেল ও ভরা মান দেখে হয় — অচেনা লেবেল, ছবি/canvas বা অন্য সাইটের iframe-এর ভেতরের তথ্য ধরা নাও পড়তে পারে, আর পেজের ঠিকানা, শিরোনাম ও ঘরের লেবেল মডেলে যায়। তাই কাস্টমারের তথ্য খোলা থাকলে এজেন্ট চালানোর আগে নিজে দেখে নিন। ফর্ম পূরণে তথ্য শুধু আপনার বেছে নেওয়া আবেদনের সাইটে বসে; ফোনে স্ক্যান ও বাইরের AI ছবির ক্ষেত্রে নিচের অনুমতির নিয়ম প্রযোজ্য। পাসওয়ার্ড/OTP/CAPTCHA/পেমেন্টের ধাপে থেমে যাবে — ওগুলো নিজে করবেন।</p>
           <p id="shop-status" class="hint" role="status" aria-live="polite"></p>
@@ -231,7 +271,7 @@
           <select id="shop-checklist-type" aria-label="আবেদনের ধরন"></select>
           <ul id="shop-checklist" class="checkpoint-list"></ul>
         </div>
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="upload">
           <h2 class="cw-title">📤 আপলোড যাচাই</h2>
           <input id="shop-upload-file" type="file" aria-label="আপলোডের ফাইল">
           <div class="shop-grid">
@@ -240,7 +280,7 @@
           </div>
           <button id="shop-upload-check" type="button" class="btn-secondary btn-full shop-big">✓ ফাইল ঠিক আছে কিনা দেখুন</button>
         </div>
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="photo">
           <h2 class="cw-title">🖼️ ছবি — পাসপোর্ট / resize / compress</h2>
           <input id="shop-photo-file" type="file" accept="image/*" aria-label="ছবি বেছে নিন">
           <div class="shop-grid">
@@ -262,7 +302,7 @@
             <button id="shop-photo-sheet" type="button" class="btn-secondary shop-big">🖨 4×6 শিট</button>
           </div>
         </div>
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="pdf">
           <h2 class="cw-title">📄 PDF — মার্জ / ভাগ / প্রিন্ট</h2>
           <input id="shop-pdf-files" type="file" accept=".pdf,application/pdf" multiple aria-label="PDF ফাইল">
           <label class="field-label" for="shop-pdf-pages">পৃষ্ঠা (ভাগের জন্য, যেমন 1-3,5)</label>
@@ -273,7 +313,7 @@
             <button id="shop-print" type="button" class="btn-primary shop-big">🖨 প্রিন্ট</button>
           </div>
         </div>
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="scan">
           <h2 class="cw-title">📱 ফোনে স্ক্যান → Desktop</h2>
           <p class="hint">QR scan করে ফোনে কাগজের ছবি তুলুন। তথ্য যাচাই করে তবেই ফর্মে বসবে, server-এর ছবি সঙ্গে সঙ্গে মুছে যাবে।</p>
           <button id="scan-start" type="button" class="btn-primary btn-full shop-big">📷 ফোনে স্ক্যান শুরু করুন</button>
@@ -283,13 +323,13 @@
           <button id="scan-apply" type="button" class="btn-primary btn-full shop-big" hidden>✓ যাচাই করা তথ্য ফর্মে বসান</button>
           <button id="scan-cancel" type="button" class="btn-ghost btn-full">বাতিল / মুছুন</button>
         </div>
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="ocr">
           <h2 class="cw-title">🔎 ডকুমেন্ট স্ক্যান / লেখা বের করা</h2>
           <input id="shop-ocr-file" type="file" accept="image/*" aria-label="ডকুমেন্টের ছবি">
           <textarea id="shop-ocr-text" rows="3" placeholder="অথবা ডকুমেন্টের লেখা এখানে paste করুন" aria-label="ডকুমেন্টের লেখা"></textarea>
           <button id="shop-ocr-run" type="button" class="btn-secondary btn-full shop-big">NID / মোবাইল / ইমেইল বের করে বসান</button>
         </div>
-        <div class="cw-card">
+        <div class="cw-card" data-shop-tool="paper">
           <h2 class="cw-title">📄 কাগজ সোজা করে স্ক্যান</h2>
           <p class="hint">এলোমেলো ছবি থেকে কাগজের ধার ধরে সোজা করবে, computer-এর ভেতরেই। তারপর offline OCR-এ লেখা পড়া যাবে।</p>
           <input id="paper-file" type="file" accept="image/*" aria-label="কাগজের ছবি">
@@ -298,7 +338,7 @@
           <a id="paper-download" class="btn-secondary btn-full shop-big" hidden>⬇ সোজা কাগজ নামান</a>
           <p id="paper-status" class="hint" role="status" aria-live="polite"></p>
         </div>
-        <div class="cw-card" id="pc-section">
+        <div class="cw-card" id="pc-section" data-shop-tool="photoclear">
           <h2 class="cw-title">✨ AI ছবি পরিষ্কার — একসঙ্গে কয়েকটা site</h2>
           <p class="hint">আগে local পরিষ্কার (ছবি কোথাও যায় না)। আরও ভালো চাইলে Gemini/Grok-সহ বেছে নেওয়া site-গুলোতে আলাদা tab-এ একসঙ্গে যাবে; যেটা আগে শেষ, সেটা নিন। Login/CAPTCHA নিজে করবেন।</p>
           <input id="pc-file" type="file" accept="image/*" aria-label="পরিষ্কার করার ছবি">
@@ -318,6 +358,90 @@
           <p id="pc-status" class="hint" role="status" aria-live="polite"></p>
         </div>
       </section>
+      <section id="services-section" class="services-section" hidden aria-label="সরকারি সেবা প্লেবুক ও কাজের খাতা">
+        <div class="pb-service-pills" role="group" aria-label="সেবা বেছে নিন">
+          <button type="button" class="btn-secondary btn-compact pb-pill" data-pb-id="ldtax">খাজনা</button>
+          <button type="button" class="btn-secondary btn-compact pb-pill" data-pb-id="mutation">নামজারি</button>
+          <button type="button" class="btn-secondary btn-compact pb-pill" data-pb-id="bdris">জন্ম নিবন্ধন</button>
+          <button type="button" class="btn-secondary btn-compact pb-pill" data-pb-id="epassport">ই-পাসপোর্ট</button>
+          <button type="button" class="btn-secondary btn-compact pb-pill" data-pb-id="teletalk">Teletalk</button>
+          <button type="button" class="btn-secondary btn-compact pb-pill" data-pb-id="nid">NID সেবা</button>
+        </div>
+        <div class="pb-card pb-browser-card">
+          <div class="pb-head">
+            <h3 class="pb-title">স্কিল ও সাইট ক্যাটালগ</h3>
+            <span id="pb-catalog-meta" class="hint" role="status">যাচাইকৃত স্কিল লোড হচ্ছে…</span>
+          </div>
+          <input id="pb-skill-search" type="search" class="pb-search-input" placeholder="স্কিল বা সাইট খুঁজুন (খাজনা, BRTA, e-TIN, PDF…)" aria-label="স্কিল বা সাইট খুঁজুন" autocomplete="off">
+          <div id="pb-cat-pills" class="pb-cats" role="group" aria-label="স্কিলের ধরন"></div>
+          <div id="pb-skill-results" class="pb-skill-results" aria-live="polite"></div>
+        </div>
+        <div id="pb-detail-card" class="pb-card" hidden>
+          <div class="pb-head">
+            <div>
+              <h3 id="pb-title" class="pb-title">—</h3>
+              <p id="pb-url" class="hint">—</p>
+            </div>
+            <span id="pb-ready-badge" class="pb-badge">যাচাই</span>
+          </div>
+          <div class="pb-cols">
+            <div>
+              <p class="pb-sub">প্রয়োজনীয় কাগজপত্র</p>
+              <ul id="pb-docs" class="pb-list"></ul>
+            </div>
+            <div>
+              <p class="pb-sub">যেসব ধাপে আপনি নিজে করবেন</p>
+              <ul id="pb-handovers" class="pb-list"></ul>
+            </div>
+          </div>
+          <div id="pb-missing-box" class="pb-missing" hidden></div>
+          <div class="row pb-actions">
+            <button id="pb-start-btn" type="button" class="btn-primary">পোর্টাল খুলে ধাপে ধাপে শুরু করুন</button>
+            <button id="pb-open-form-btn" type="button" class="btn-secondary">কাস্টমার প্রোফাইল</button>
+          </div>
+        </div>
+        <div class="pb-card">
+          <h3 class="pb-title">প্রি-পেমেন্ট ও রসিদ এন্ট্রি (লোকাল খাতা)</h3>
+          <p class="hint">পেমেন্টের আগে কাস্টমারকে মোট টাকা মিলিয়ে দেখান এবং শেষে TrxID ও দাখিলা নোট সেভ রাখুন। পাসওয়ার্ড/PIN/OTP কখনো লিখবেন না।</p>
+          <div class="shop-grid">
+            <label for="ldg-customer" class="field-label">কাস্টমারের নাম / পরিচয়</label>
+            <input id="ldg-customer" type="text" placeholder="যেমন: করিম মিয়া" autocomplete="off">
+            <label for="ldg-ref" class="field-label">হোল্ডিং / খতিয়ান / ট্র্যাকিং নং</label>
+            <input id="ldg-ref" type="text" placeholder="যেমন: হোল্ডিং ৪৫২" autocomplete="off">
+            <label for="ldg-year" class="field-label">অর্থবছর (ঐচ্ছিক)</label>
+            <input id="ldg-year" type="text" placeholder="যেমন: ২০২৫-২৬" autocomplete="off">
+            <label for="ldg-gov-fee" class="field-label">সরকারি ফি / খাজনা (৳)</label>
+            <input id="ldg-gov-fee" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+            <label for="ldg-charge" class="field-label">সার্ভিস চার্জ (৳)</label>
+            <input id="ldg-charge" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+            <label for="ldg-trx" class="field-label">TrxID (পেমেন্টের পর)</label>
+            <input id="ldg-trx" type="text" placeholder="যেমন: 9X7A..." autocomplete="off">
+            <label for="ldg-receipt" class="field-label">দাখিলা / PDF ফাইলের নাম</label>
+            <input id="ldg-receipt" type="text" placeholder="যেমন: dakhila-452.pdf" autocomplete="off">
+            <label for="ldg-status" class="field-label">অবস্থা</label>
+            <select id="ldg-status" aria-label="কাজের অবস্থা">
+              <option value="pending">বাকি (প্রি-পেমেন্ট)</option>
+              <option value="paid">পরিশোধিত (TrxID পাওয়া গেছে)</option>
+              <option value="printed">প্রিন্ট ও হস্তান্তর সম্পন্ন</option>
+            </select>
+          </div>
+          <div id="ldg-preview" class="pb-summary" role="status" aria-live="polite">মোট: ৳০ (সরকারি ফি ৳০ + চার্জ ৳০)</div>
+          <div class="row pb-actions">
+            <button id="ldg-save-btn" type="button" class="btn-primary">খাতায় সেভ করুন</button>
+            <button id="ldg-print-btn" type="button" class="btn-secondary">রসিদ প্রিন্ট</button>
+            <button id="ldg-csv-btn" type="button" class="btn-ghost btn-compact">CSV এক্সপোর্ট</button>
+          </div>
+        </div>
+        <div class="pb-card">
+          <div class="pb-head">
+            <h3 class="pb-title">আজকের ও মোট কাজের খাতা</h3>
+            <span id="ldg-totals" class="hint" role="status">০টি কাজ</span>
+          </div>
+          <div id="ldg-list" class="ldg-list" aria-live="polite"></div>
+        </div>
+      </section>
+      </section>
+      </section>
       <div id="log" aria-live="polite"></div>
       <section id="task-history-section" class="task-history" aria-label="আগের কাজের ইতিহাস">
         <div class="live-head">
@@ -336,24 +460,24 @@
             <path d="M9.5 14.2l2.3 2.3L16 12.5"/>
           </svg>
         </div>
-        <h2 class="welcome-title">আজ ব্রাউজারে কী করতে চান?</h2>
-        <p class="welcome-sub">বাংলায় নির্দেশ লিখুন বা বলুন — পেজ পড়া, ফর্ম পূরণ, মাল্টি-ট্যাব ও রিসার্চ সবই হবে।</p>
+        <h2 class="welcome-title">এক চ্যাটেই আজ কী করবেন?</h2>
+        <p class="welcome-sub">ব্রাউজিং, ফর্ম পূরণ, পাসপোর্ট ছবি, PDF, স্ক্যান, প্রিন্ট ও কোডিং — সবই এই একটা চ্যাটে লিখুন বা বলুন।</p>
         <div class="quick-prompts">
-          <button type="button" class="quick-prompt" data-prompt="এই পেজের মূল তথ্য সংক্ষেপে বাংলায় বলো">
-            <span class="qp-title">পেজ সংক্ষেপ</span>
-            <span class="qp-desc">এই পেজের মূল তথ্য গুছিয়ে বলো</span>
+          <button type="button" class="quick-prompt" data-prompt="খোলা পেজের ফর্ম পূরণ করো">
+            <span class="qp-title">ফর্ম পূরণ</span>
+            <span class="qp-desc">কাস্টমার প্রোফাইল ও আবেদন ফর্ম</span>
           </button>
-          <button type="button" class="quick-prompt" data-prompt="এই পেজের তালিকা ও দামগুলো খুঁজে সাজিয়ে দেখাও">
-            <span class="qp-title">তালিকা ও দাম</span>
-            <span class="qp-desc">টেবিল বা পণ্যের তথ্য বের করো</span>
+          <button type="button" class="quick-prompt" data-prompt="পাসপোর্ট ছবি বানাও">
+            <span class="qp-title">পাসপোর্ট ছবি</span>
+            <span class="qp-desc">resize, KB কমিয়ে 4×6 শিট</span>
           </button>
-          <button type="button" class="quick-prompt" data-prompt="এই বিষয়ে অন্তত ৪টি ভিন্ন সোর্স রিসার্চ করে তুলনাসহ বলো">
-            <span class="qp-title">মাল্টি-সোর্স রিসার্চ</span>
-            <span class="qp-desc">একাধিক সাইট/বিকল্প যাচাই করো</span>
+          <button type="button" class="quick-prompt" data-prompt="PDF মার্জ বা প্রিন্ট করো">
+            <span class="qp-title">PDF ও প্রিন্ট</span>
+            <span class="qp-desc">মার্জ, ভাগ ও সরাসরি প্রিন্ট</span>
           </button>
-          <button type="button" class="quick-prompt" data-prompt="পেজের ফর্মের প্রয়োজনীয় ঘরগুলো দেখে পূরণ করতে সাহায্য করো">
-            <span class="qp-title">স্মার্ট ফর্ম সাহায্য</span>
-            <span class="qp-desc">পাসওয়ার্ড/OTP ছাড়া নিরাপদে কাজ</span>
+          <button type="button" class="quick-prompt" data-prompt="ডকুমেন্ট স্ক্যান করো">
+            <span class="qp-title">ডকুমেন্ট স্ক্যান</span>
+            <span class="qp-desc">QR, OCR ও কাগজ সোজা করা</span>
           </button>
         </div>
       </div>
@@ -361,12 +485,98 @@
     </section>
 
     <section class="panel-section composer-section" aria-label="নির্দেশ">
+      <div id="quick-actions-menu" class="quick-actions-menu" hidden role="menu" aria-label="চ্যাট টুল ও দ্রুত অ্যাকশন">
+        <div class="qa-group-label" role="presentation">চ্যাট টুলস</div>
+        <div class="qa-grid">
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-services">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            <span>খাজনা ও সরকারি সেবা</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-form">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>ফর্ম পূরণ ও কাস্টমার</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-photo">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            <span>পাসপোর্ট ছবি ও Resize</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-pdf">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>PDF মার্জ / ভাগ</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-print">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>প্রিন্ট</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-scan">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM18 18h3v3h-3z"/></svg>
+            <span>ফোনে স্ক্যান (QR)</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-ocr">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            <span>ডকুমেন্ট স্ক্যান / OCR</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-paper">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="4 6 20 4 19 20 5 18 4 6"/></svg>
+            <span>কাগজ সোজা করে স্ক্যান</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-photoclear">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 8l4 4-4 4"/></svg>
+            <span>AI ছবি পরিষ্কার</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-upload">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>আপলোড যাচাই</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-coding">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span>কোডিং ও GitHub</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="tool-website">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+            <span>ওয়েবসাইট বিল্ডার</span>
+          </button>
+        </div>
+        <div class="qa-divider" role="separator"></div>
+        <div class="qa-group-label" role="presentation">দ্রুত কাজ</div>
+        <div class="qa-grid">
+          <button type="button" role="menuitem" class="qa-item" data-qa="summarize">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="7" x2="18" y2="7"/><line x1="8" y1="12" x2="18" y2="12"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            <span>বর্তমান পেজ সংক্ষেপ</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="research">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span>মাল্টি-সোর্স রিসার্চ</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="save-wf">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span>ওয়ার্কফ্লো সেভ</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="open-tab">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            <span>পুরো ট্যাবে খুলুন</span>
+          </button>
+          <button type="button" role="menuitem" class="qa-item" data-qa="settings">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>সেটিংস ও API চাবি</span>
+          </button>
+        </div>
+      </div>
+      <div class="tool-dock" role="toolbar" aria-label="চ্যাট টুল শর্টকাট">
+        <button type="button" class="dock-btn" data-chat-tool="form">ফর্ম</button>
+        <button type="button" class="dock-btn" data-chat-tool="photo">ছবি</button>
+        <button type="button" class="dock-btn" data-chat-tool="pdf">PDF</button>
+        <button type="button" class="dock-btn" data-chat-tool="scan">স্ক্যান</button>
+        <button type="button" class="dock-btn" data-chat-tool="print">প্রিন্ট</button>
+        <button type="button" class="dock-btn" data-chat-tool="coding">কোড</button>
+        <button type="button" class="dock-btn" data-chat-tool="website">ওয়েবসাইট</button>
+      </div>
       <div class="composer-box">
         <label for="goal" class="sr-only">কী করতে হবে, বাংলায় লিখুন</label>
-        <textarea id="goal" rows="2" aria-label="কী করতে হবে, বাংলায় লিখুন" placeholder="কী করতে হবে বাংলায় লিখুন… (যেমন: এই পেজে দামটা খুঁজে বলো)"></textarea>
+        <textarea id="goal" rows="2" aria-label="কী করতে হবে, বাংলায় লিখুন" placeholder="যেকোনো কাজ লিখুন… (ফর্ম পূরণ, পাসপোর্ট ছবি, PDF, স্ক্যান, প্রিন্ট বা ব্রাউজ)"></textarea>
         <div class="composer-toolbar">
           <div class="row voice-row">
-            <button id="composer-plus" type="button" class="composer-plus" aria-label="সেটিংস ও আরও অপশন খুলুন">+</button>
+            <button id="composer-plus" type="button" class="composer-plus" aria-expanded="false" aria-controls="quick-actions-menu" aria-label="দ্রুত অ্যাকশন ও সেটিংস খুলুন">+</button>
             <button id="micBtn" type="button" class="mic-big" aria-label="ভয়েসে বলুন" aria-pressed="false">🎤 বলুন</button>
             <button id="liveBtn" type="button" aria-label="Gemini Live ভয়েস চালু বা বন্ধ করুন" aria-pressed="false">🔴 Live বলুন</button>
             <label class="voice-check" for="voiceAutoStart">
@@ -452,6 +662,22 @@
           <input id="compactA11y" type="checkbox" checked aria-label="Playwright-ধাঁচের অ্যাক্সেসিবিলিটি ট্রি ও DOM delta (@eN)">
           <span>Playwright-ধাঁচের অ্যাক্সেসিবিলিটি ট্রি (<code>- button "নাম" [ref=e1]</code>) + শুধু বদলানো অংশের DOM delta — কম টোকেনে দ্রুত ও নির্ভুল কাজ</span>
         </label>
+        <label class="toggle-row" for="useStrictSchema">
+          <input id="useStrictSchema" type="checkbox" checked aria-label="Strict JSON Schema মোড">
+          <span>Strict JSON Schema (ভুল JSON হলে নিজেই ঠিক করে পুনরায় চেষ্টা; প্রোভাইডার সমর্থন না করলে অটো-ফলব্যাক)</span>
+        </label>
+        <label class="toggle-row" for="useValidator">
+          <input id="useValidator" type="checkbox" checked aria-label="পোস্ট-অ্যাকশন ভ্যালিডেটর">
+          <span>পোস্ট-অ্যাকশন ভ্যালিডেটর (নতুন error/aria-invalid বা লোডিং বাকি থাকলে অকালে "done" বলবে না)</span>
+        </label>
+        <label class="toggle-row" for="optInCdp">
+          <input id="optInCdp" type="checkbox" aria-label="ঐচ্ছিক CDP ডিবাগার মোড">
+          <span>ঐচ্ছিক CDP মোড (Chrome-এ অনুমতি সাপেক্ষে হার্ড ক্লিক/টাইপিং/কী, ডায়ালগ ও নেটওয়ার্ক এরর রিড, AXTree ফলব্যাক; কাজ শেষে বিচ্ছিন্ন হয়)</span>
+        </label>
+        <label class="toggle-row" for="useWebMcp">
+          <input id="useWebMcp" type="checkbox" aria-label="WebMCP টুল ডিসকভারি">
+          <span>WebMCP টুল ব্যবহার (পেজের <code>navigator.modelContext</code> টুল পড়বে; ঝুঁকিপূর্ণ টুলে অনুমতি নেবে)</span>
+        </label>
         <label for="confirmPolicy" class="field-label">কাজে অনুমতি নীতি</label>
         <select id="confirmPolicy" aria-label="কাজে অনুমতি নীতি">
           <option value="tab_close_only" selected>শুধু ট্যাব বন্ধে অনুমতি, বাকি সব অটো (সাধারণ — প্রস্তাবিত)</option>
@@ -514,6 +740,8 @@
 <script src="scan.js"></script>
 <script src="photoclear.js"></script>
 <script src="shop-plus.js"></script>
+<script src="skills-catalog.js"></script>
+<script src="playbooks.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

@@ -147,7 +147,7 @@ and typing still works. Users can revoke the optional consent in
 ## How to test
 
 1. Load the add-on (temporary add-on on desktop Firefox, or the
-   signed XPI on Firefox Android).
+   signed XPI on Firefox desktop).
 2. Open any web page, open Browser Agent from the toolbar/Add-ons.
 3. In Settings, pick a preset (Gemini/Groq/OpenRouter) or a custom
    OpenAI-compatible endpoint and enter **your own** API key (free

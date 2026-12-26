@@ -4,7 +4,7 @@ about: Something does not work
 labels: bug
 ---
 
-**Browser + version** (Chrome / Firefox / Lemur / Quetta):
+**Browser + version** (Chrome / Edge / Firefox):
 **Extension version** (v1.0.x):
 **What you asked the agent to do** (no API keys, passwords or OTPs):
 **What happened**:

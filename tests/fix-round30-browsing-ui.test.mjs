@@ -54,8 +54,9 @@ test('Working pulse + step timeline ticks in browser mode', () => {
   assert.match(panel, /function timelineTick\(text\)/);
   assert.match(panel, /timelineTick\('ধাপ ' \+ step/);
   assert.match(panel, /finishTimeline\(\)/);
-  // Live card is browser-mode only.
-  assert.match(panel, /live\.hidden = state\.modeTab !== 'browser'/);
+  // Live card stays visible inside the unified chat view.
+  assert.match(panel, /live\.hidden = false;/);
+  assert.ok(!html.includes('data-mode-tab='));
 });
 
 test('Open browser / takeover button activates the work tab', () => {

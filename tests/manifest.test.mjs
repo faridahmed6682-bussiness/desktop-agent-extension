@@ -17,7 +17,7 @@ test('chrome manifest: MV3 service worker + side panel', () => {
   assert.deepEqual(m.content_scripts[0].matches, ['<all_urls>']);
 });
 
-test('firefox manifest: event page, sidebar, gecko + android, data collection', () => {
+test('firefox manifest: desktop event page, sidebar, gecko id, data collection', () => {
   const m = firefoxManifest('1.0.0');
   assert.equal(m.manifest_version, 3);
   assert.deepEqual(m.background.scripts, ['logic.js', 'github-client.js', 'background.js']);
@@ -29,7 +29,7 @@ test('firefox manifest: event page, sidebar, gecko + android, data collection', 
     m.browser_specific_settings.gecko.data_collection_permissions.required,
     ['websiteContent', 'browsingActivity', 'websiteActivity', 'searchTerms', 'authenticationInfo', 'personallyIdentifyingInfo']);
   assert.ok(m.permissions.includes('alarms'));
-  assert.equal(m.browser_specific_settings.gecko_android.strict_min_version, '142.0');
+  assert.equal(m.browser_specific_settings.gecko_android, undefined);
   assert.ok(!m.permissions.includes('sidePanel'));
 });
 
