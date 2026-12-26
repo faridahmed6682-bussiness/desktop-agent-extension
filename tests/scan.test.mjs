@@ -30,7 +30,7 @@ test('extracts BN/EN fields from scanned text', () => {
 
 test('birth registration 17-digit captured', () => {
   const f = scan.extractScanFields('জন্ম নিবন্ধন নম্বর: 20042712345678901');
-  assert.equal(f.nid, '20042712345678901');
+  assert.equal(f.birthReg, '20042712345678901'); assert.equal(f.nid, undefined);
 });
 
 test('review-before-fill and delete-after are wired', () => {

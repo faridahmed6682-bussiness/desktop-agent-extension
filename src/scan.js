@@ -21,7 +21,7 @@
     var shop = (typeof globalThis !== 'undefined' && globalThis.BrowserAgentShop) || null;
     if (shop && shop.extractFieldsFromText) Object.assign(out, shop.extractFieldsFromText(t));
     var birth = t.match(/(?:birth registration|জন্ম নিবন্ধন)[^\d]{0,20}(\d{17})/i);
-    if (birth) out.nid = birth[1];
+    if (birth) { out.birthReg = birth[1]; if (out.nid === birth[1]) delete out.nid; }
     LABELS.forEach(function (pair) {
       var m = t.match(pair[1]);
       if (m && !out[pair[0]]) out[pair[0]] = m[1].trim().replace(/\s+/g, ' ');
@@ -51,7 +51,7 @@
       ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }
       : { 'Content-Type': 'application/json', 'x-nexus-pairing': tok };
   }
-  var timer = null, sessionId = '', tokCache = '';
+  var timer = null, sessionId = '', tokCache = '', polling = false;
   function stopPoll() { if (timer) { clearInterval(timer); timer = null; } }
   function deleteServer() {
     if (!sessionId || !tokCache) return Promise.resolve();
@@ -71,13 +71,12 @@
       box.appendChild(row);
     });
     $('scan-apply').hidden = false;
-    note('✓ তথ্য পড়া হয়েছে — যাচাই/ঠিক করে "ফর্মে বসান" চাপুন। Server-এর ছবি মুছে দেওয়া হয়েছে।');
+    note('✓ তথ্য পড়া হয়েছে — যাচাই/ঠিক করে "ফর্মে বসান" চাপুন।');
   }
   function ocr(dataUrl) {
     return fetch(dataUrl).then(function (r) { return r.blob(); }).then(function (blob) {
       if (typeof TextDetector === 'undefined') {
-        note('এই ব্রাউজারে OCR নেই — ছবি নামিয়ে লেখা paste করুন।');
-        var a = document.createElement('a'); a.href = dataUrl; a.download = 'scan.jpg'; a.click();
+        note('এই ব্রাউজারে OCR নেই — ছবি কোথাও সেভ করা হয়নি। লেখা paste করে তথ্য বের করুন।');
         return;
       }
       return createImageBitmap(blob).then(function (bmp) {
@@ -102,16 +101,19 @@
           note('ফোনে QR scan করে কাগজের ছবি তুলে পাঠান। ১০ মিনিটের মধ্যে।');
           var deadline = Date.now() + 10 * 60 * 1000;
           timer = setInterval(function () {
+            if (polling) return;
             if (Date.now() > deadline) { stopPoll(); deleteServer(); note('মেয়াদ শেষ — নতুন QR নিন।'); return; }
-            fetch(SERVER + '/api/scan/sessions/' + sessionId, { headers: headers(tokCache) })
+            polling = true;
+            fetch(SERVER + '/api/scan/sessions/' + sessionId, { headers: headers(tokCache), credentials: 'omit', redirect: 'error' })
               .then(function (r) { return r.json(); })
               .then(function (s) {
+                polling = false;
                 if (s.ready && s.image) {
-                  stopPoll();
-                  var image = s.image;
-                  deleteServer().then(function () { ocr(image); });
+                  stopPoll(); sessionId = '';
+                  $('scan-qr').hidden = true;
+                  ocr(s.image);
                 }
-              }).catch(function () {});
+              }).catch(function () { polling = false; });
           }, 3000);
         });
     }).catch(function () { note('Server-এ পৌঁছানো যায়নি — internet দেখে আবার চাপুন।'); });
