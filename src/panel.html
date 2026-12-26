@@ -280,6 +280,23 @@
           <textarea id="shop-ocr-text" rows="3" placeholder="অথবা ডকুমেন্টের লেখা এখানে paste করুন" aria-label="ডকুমেন্টের লেখা"></textarea>
           <button id="shop-ocr-run" type="button" class="btn-secondary btn-full shop-big">NID / মোবাইল / ইমেইল বের করে বসান</button>
         </div>
+        <div class="cw-card" id="pc-section">
+          <h2 class="cw-title">✨ AI ছবি পরিষ্কার — একসঙ্গে কয়েকটা site</h2>
+          <p class="hint">আগে local পরিষ্কার (ছবি কোথাও যায় না)। আরও ভালো চাইলে Gemini/Grok-সহ বেছে নেওয়া site-গুলোতে আলাদা tab-এ একসঙ্গে যাবে; যেটা আগে শেষ, সেটা নিন। Login/CAPTCHA নিজে করবেন।</p>
+          <input id="pc-file" type="file" accept="image/*" aria-label="পরিষ্কার করার ছবি">
+          <div class="row cw-row">
+            <button id="pc-local" type="button" class="btn-secondary shop-big">🏠 Local পরিষ্কার</button>
+            <button id="pc-download" type="button" class="btn-primary shop-big">⬇ পরিষ্কার ছবি নামান</button>
+          </div>
+          <div class="row cw-row">
+            <img id="pc-before" alt="আগের ছবি" hidden style="max-width:45%;border-radius:8px">
+            <img id="pc-after" alt="পরিষ্কার ছবি" hidden style="max-width:45%;border-radius:8px">
+          </div>
+          <div id="pc-sites" aria-label="AI site বেছে নিন"></div>
+          <label class="toggle-row" for="pc-consent"><input id="pc-consent" type="checkbox"><span>কাস্টমারের অনুমতি নিয়েছি ছবি বেছে নেওয়া AI site-গুলোতে পাঠাতে</span></label>
+          <button id="pc-run" type="button" class="btn-primary btn-full shop-big">🚀 সব tab-এ একসঙ্গে পাঠান</button>
+          <p id="pc-status" class="hint" role="status" aria-live="polite"></p>
+        </div>
       </section>
       <div id="log" aria-live="polite"></div>
       <section id="task-history-section" class="task-history" aria-label="আগের কাজের ইতিহাস">
@@ -471,6 +488,7 @@
 <script src="hybrid-builder.js"></script>
 <script src="shop.js"></script>
 <script src="scan.js"></script>
+<script src="photoclear.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>
