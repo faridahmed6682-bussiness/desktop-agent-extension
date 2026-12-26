@@ -500,7 +500,8 @@ if (typeof globalThis !== 'undefined') {
           msg.type === 'cdp-mouse-click' || msg.type === 'cdp-insert-text' ||
           msg.type === 'cdp-dispatch-key' || msg.type === 'cdp-handle-dialog' ||
           msg.type === 'cdp-get-diagnostics' || msg.type === 'cdp-get-ax-tree' ||
-          msg.type === 'cdp-list-frames' || msg.type === 'cdp-set-file-path') {
+          msg.type === 'cdp-list-frames' || msg.type === 'cdp-set-file-path' ||
+          msg.type === 'cdp-screencast-start' || msg.type === 'cdp-screencast-stop') {
         if (!sender.url || !/^((chrome|moz|chrome-extension|moz-extension):|extension:)/.test(sender.url)) {
           sendResponse({ ok: false, error: 'panel-only' });
           return;
@@ -568,6 +569,26 @@ if (typeof globalThis !== 'undefined') {
                   ts: Date.now()
                 });
                 if (d.networkErrors.length > 8) d.networkErrors.shift();
+              } else if (method === 'Page.screencastFrame' && params.data && params.sessionId != null) {
+                try {
+                  Promise.resolve(api.debugger.sendCommand({ tabId: tid }, 'Page.screencastFrameAck', { sessionId: params.sessionId })).catch(function () {});
+                } catch (e) {}
+                var scNow = Date.now();
+                globalThis.__baScreencastTs = globalThis.__baScreencastTs || {};
+                if (scNow - (globalThis.__baScreencastTs[tid] || 0) >= 350) {
+                  globalThis.__baScreencastTs[tid] = scNow;
+                  try {
+                    if (api.runtime && typeof api.runtime.sendMessage === 'function') {
+                      var sp = api.runtime.sendMessage({
+                        type: 'cdp-screencast-frame',
+                        tabId: tid,
+                        dataUrl: 'data:image/jpeg;base64,' + params.data,
+                        ts: scNow
+                      });
+                      if (sp && typeof sp.catch === 'function') sp.catch(function () {});
+                    }
+                  } catch (e) {}
+                }
               }
             });
           }
@@ -785,6 +806,22 @@ if (typeof globalThis !== 'undefined') {
                 })
                 .then(function () { sendResponse({ ok: true, count: safeFiles.length }); })
                 .catch(function () { sendResponse({ ok: false, error: 'cdp-file-failed' }); });
+            }
+            if (msg.type === 'cdp-screencast-start') {
+              return Promise.resolve(api.debugger.sendCommand(target, 'Page.startScreencast', {
+                format: 'jpeg',
+                quality: 45,
+                maxWidth: 960,
+                maxHeight: 540,
+                everyNthFrame: 3
+              }))
+                .then(function () { sendResponse({ ok: true, streaming: true }); })
+                .catch(function () { sendResponse({ ok: false, error: 'screencast-start-failed' }); });
+            }
+            if (msg.type === 'cdp-screencast-stop') {
+              return Promise.resolve(api.debugger.sendCommand(target, 'Page.stopScreencast'))
+                .then(function () { sendResponse({ ok: true, streaming: false }); })
+                .catch(function () { sendResponse({ ok: false, error: 'screencast-stop-failed' }); });
             }
           }).catch(function () {
             sendResponse({ ok: false, error: 'restricted-tab' });

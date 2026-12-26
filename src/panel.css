@@ -1631,3 +1631,19 @@ button.mode-on{background:var(--chat-accent);border-color:transparent;color:#fff
 .pb-skill-item span{font-size:11px;color:var(--text-secondary);overflow-wrap:anywhere}
 @media (max-width:520px){.pb-skill-results{grid-template-columns:1fr}}
 
+/* Clean Chat Home (minimal chat-first landing) */
+body.chat-clean-home:not(.agent-active) #browser-live{display:none}
+body.chat-clean-home #task-history-section,
+body.chat-clean-home .tool-dock,
+body.chat-clean-home .quick-prompts,
+body.chat-clean-home .meta-safety{display:none}
+body.chat-clean-home .welcome-state{padding-top:44px;padding-bottom:24px;text-align:center}
+body.chat-clean-home .welcome-emblem{margin:0 auto 12px}
+body.chat-clean-home .welcome-sub{max-width:340px;margin:0 auto;font-size:13.5px;line-height:1.55;color:var(--text-secondary)}
+.ask-inline-card{margin:10px 0;padding:12px 14px;border:1px solid var(--border-strong);border-radius:14px;background:var(--bg-surface);display:flex;flex-direction:column;gap:8px}
+.ask-inline-title{margin:0;font-size:13.5px;font-weight:700;color:var(--text)}
+.ask-inline-list{margin:0;padding-left:18px;font-size:12.5px;color:var(--text-secondary);line-height:1.45}
+.ask-inline-input{width:100%;min-height:38px;padding:8px 11px;border-radius:10px;border:1px solid var(--border-strong);background:var(--bg-subtle);color:var(--text);font-size:13px}
+.ask-inline-actions{display:flex;flex-wrap:wrap;gap:6px}
+.tab-cleanup-bar{margin:8px 0;padding:9px 12px;border:1px solid var(--border);border-radius:12px;background:var(--bg-subtle);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--text-secondary)}
+

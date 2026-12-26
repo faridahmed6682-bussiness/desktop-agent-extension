@@ -1436,6 +1436,8 @@ if (typeof globalThis !== 'undefined') {
     optInCdp: false,
     useWebMcp: false,
     confirmPolicy: 'tab_close_only',
+    directBrowserMode: true,
+    takeoverTimer: null,
     modeTab: 'browser', activeChatTool: '', serverPairingId: '', codingSessionId: '',
     codingMessages: [], theme: 'auto',
     wakeLock: null,
@@ -3792,6 +3794,7 @@ if (typeof globalThis !== 'undefined') {
       return;
     }
     if (state.interrupt.status === 'paused') {
+      if (state.takeoverTimer) { clearInterval(state.takeoverTimer); state.takeoverTimer = null; }
       handleInterrupt('আবার শুরু', source || 'panel');
     } else {
       handleInterrupt('থামুন', source || 'panel');
@@ -3825,6 +3828,10 @@ if (typeof globalThis !== 'undefined') {
         return;
       }
       await activateWorkTab(tabId);
+      if (state.running && state.interrupt &&
+          (state.interrupt.status === 'paused' || state.interrupt.pendingIntent === 'pause')) {
+        startTakeoverAutoWatch(tabId);
+      }
       refreshPreview().catch(function () {});
     });
     var refreshPrevBtn = $('preview-refresh-btn');
@@ -5129,8 +5136,8 @@ if (typeof globalThis !== 'undefined') {
         if (res.deadline || Date.now() >= deadline) return { ok: false, error: 'deadline' };
       }
       if (res.ok) {
-        var parsed = Logic.parseAction(res.content);
-        if (parsed.ok) return { ok: true, action: parsed.action, laneName: lane.name };
+        var parsed = Logic.parseActionBatch ? Logic.parseActionBatch(res.content) : Logic.parseAction(res.content);
+        if (parsed.ok) return { ok: true, action: parsed.action, actions: parsed.actions || [parsed.action], laneName: lane.name };
         if (attempts >= Fix.MAX_MODEL_ATTEMPTS) {
           Logic.applyKeyCooldown(state.cooldowns, lane, key, 422, Date.now());
           persistCooldownsMerged();
@@ -5155,8 +5162,8 @@ if (typeof globalThis !== 'undefined') {
         if (state.stopRequested) return { ok: false, error: 'stopped' };
         if (res2.deadline || Date.now() >= deadline) return { ok: false, error: 'deadline' };
         if (res2.ok) {
-          var parsed2 = Logic.parseAction(res2.content);
-          if (parsed2.ok) return { ok: true, action: parsed2.action, laneName: lane.name };
+          var parsed2 = Logic.parseActionBatch ? Logic.parseActionBatch(res2.content) : Logic.parseAction(res2.content);
+          if (parsed2.ok) return { ok: true, action: parsed2.action, actions: parsed2.actions || [parsed2.action], laneName: lane.name };
           Logic.applyKeyCooldown(state.cooldowns, lane, key, 422, Date.now());
           lastError = 'bad-json:' + lane.name;
         } else {
@@ -5478,8 +5485,16 @@ if (typeof globalThis !== 'undefined') {
           Logic.redactCustomerText(action.text || ''));
     switch (action.a) {
       case 'click': return 'ক্লিক: ' + label;
+      case 'double_click': return 'ডাবল ক্লিক: ' + label;
+      case 'right_click': return 'রাইট ক্লিক: ' + label;
+      case 'drag_drop': return 'ড্র্যাগ-ড্রপ: ' + label + ' → @e' + action.toRef;
       case 'click_at': return 'কোঅর্ডিনেট ক্লিক: (' + action.x + ', ' + action.y + (action.normalized ? ' norm' : 'px') + ')';
       case 'type': return 'লেখা ' + label + ': "' + typeText + '"' + (action.submit ? ' + Enter' : '');
+      case 'type_at': return 'কোঅর্ডিনেট লেখা (' + action.x + ', ' + action.y + '): "' + typeText + '"';
+      case 'clear_field': return 'ঘর খালি করা: ' + label;
+      case 'upload_file': return 'ফাইল আপলোড: ' + label + ' (' + ((action.files || []).length) + 'টি)';
+      case 'extract_structured': return 'তথ্য তোলা: ' + (action.selector || 'টেবিল/লিস্ট');
+      case 'annotate': return 'টিউটর হাইলাইট: ' + label;
       case 'press_key': return 'কী চাপা: ' + action.key + (action.ref ? ' (' + label + ')' : '');
       case 'hover': return 'হোভার: ' + label;
       case 'select_option': return 'বাছাই ' + label + ': "' + Logic.cleanText(action.label || action.value || '', 48) + '"';
@@ -5524,9 +5539,18 @@ if (typeof globalThis !== 'undefined') {
     setStatus('চলছে… মাঝপথে বলতে/লিখতে মাইক বা এই ঘর ব্যবহার করুন, থামাতে "থামো"');
     clearTimeline();
     setWorking('working');
+    try { if (document && document.body) document.body.classList.add('agent-active'); } catch (e) {}
     var originalGoal = goal;
     var history = [];
     var researchNotes = [];
+    var pendingBatch = [];
+    var scratchpad = Logic.createScratchpad ? Logic.createScratchpad() : { facts: [], visitedUrls: [], extractedCount: 0, failures: [], lastStrategy: 'dom' };
+    var sentinelLog = Logic.createSentinelLog ? Logic.createSentinelLog() : [];
+    var undoStack = Logic.createUndoStack ? Logic.createUndoStack() : [];
+    var lastSubmitLock = null;
+    var executedActionCount = 0;
+    var screencastActiveTabId = null;
+    state.sentinelLog = sentinelLog;
     var agentCreatedTabIds = new Set();
     var signatures = [];
     var cancelled = new Set();
@@ -6347,6 +6371,15 @@ if (typeof globalThis !== 'undefined') {
             }
           }
         }
+        if (!action && pendingBatch.length) {
+          if (customerDataPage || safety.pause) {
+            pendingBatch = [];
+          } else {
+            action = pendingBatch.shift();
+            laneName = 'batch';
+            log('ব্যাচ ধাপ (' + pendingBatch.length + ' বাকি): ' + describeAction(action, snapshot), 'step');
+          }
+        }
         if (!action) {
           var signature = Logic.snapshotSignature(snapshot);
           var unchanged = signature === prevSignature || diffUnchanged;
@@ -6440,6 +6473,10 @@ if (typeof globalThis !== 'undefined') {
           if (state.optInCdp && !customerDataPage && !safety.pause) {
             var cdpOkNow = await ensureCdpAttached(tab.id);
             if (cdpOkNow) {
+              if (screencastActiveTabId !== tab.id) {
+                screencastActiveTabId = tab.id;
+                cdpCall({ type: 'cdp-screencast-start', tabId: tab.id }).catch(function () {});
+              }
               var diagRes = await cdpCall({ type: 'cdp-get-diagnostics', tabId: tab.id, clear: true });
               if (diagRes && diagRes.ok && diagRes.diagnostics) {
                 var ds = diagRes.diagnostics;
@@ -6480,6 +6517,18 @@ if (typeof globalThis !== 'undefined') {
           if (crossOriginFramesNote) {
             notice = notice ? (notice + '\n' + crossOriginFramesNote) : crossOriginFramesNote;
           }
+          var groundStrat = Logic.selectGroundingStrategy ? Logic.selectGroundingStrategy({
+            elementCount: (snapshot.elements || []).length,
+            noChangeCount: consecutiveNoChange,
+            staleCount: staleCount,
+            cdpEnabled: !!state.optInCdp,
+            visionEnabled: !!state.visionFallback,
+            customerDataPage: !!customerDataPage,
+            safetyPause: !!safety.pause
+          }) : 'dom';
+          if (Logic.updateScratchpad) {
+            Logic.updateScratchpad(scratchpad, { url: tab && tab.url, strategy: groundStrat });
+          }
           var messages = Logic.buildMessages({
             goal: goal,
             history: correctionContext
@@ -6488,6 +6537,8 @@ if (typeof globalThis !== 'undefined') {
               : history,
             notice: notice,
             openTabsText: openTabsText,
+            scratchpadText: Logic.formatScratchpad ? Logic.formatScratchpad(scratchpad) : '',
+            cdpEnabled: !!state.optInCdp,
             researchNotesText: Logic.formatResearchNotes(researchNotes),
             webmcpToolsText: webmcpToolsText,
             diagnosticsText: diagnosticsText,
@@ -6512,6 +6563,10 @@ if (typeof globalThis !== 'undefined') {
           }
           action = reply.action;
           laneName = reply.laneName;
+          if (Array.isArray(reply.actions) && reply.actions.length > 1) {
+            pendingBatch = reply.actions.slice(1);
+            log('মাল্টি-অ্যাকশন ব্যাচ: ' + reply.actions.length + 'টি নিরাপদ ধাপ একসাথে চলছে।', 'step');
+          }
         }
         /* Interrupt during snapshot/model: apply at this boundary
          * and discard the planned action — replan next iteration. */
@@ -6527,16 +6582,32 @@ if (typeof globalThis !== 'undefined') {
         miniStep('ধাপ ' + step + '/' + runSettings.maxSteps + ': ' + summary);
 
         if (action.a === 'done') {
-          if (state.useValidator && doneRejectedCount < 1) {
+          if (state.useValidator && doneRejectedCount < 3) {
             var doneCheck = Logic.validateDoneClaim(action, snapshot, goal, {
-              lastValidation: lastActionValidation
+              lastValidation: lastActionValidation,
+              actionCount: executedActionCount,
+              startUrl: startUrl,
+              requireSubmitProof: /\b(submit|apply|register|order|send|book|checkout)\b|সাবমিট|আবেদন|জমা|অর্ডার|পাঠা/i.test(goal)
             });
             if (!doneCheck.ok) {
               doneRejectedCount++;
-              notice = 'কাজ শেষ হয়নি বলে যাচাইয়ে ধরা পড়েছে: ' + doneCheck.reasons.join(' ') + ' সমস্যাটা ঠিক করে আবার চেষ্টা করো অথবা ব্যবহারকারীকে ask দাও।';
+              notice = 'কাজ শেষ হয়নি বলে যাচাইয়ে ধরা পড়েছে (' + doneRejectedCount + '/3): ' + doneCheck.reasons.join(' ') + ' সমস্যাটা ঠিক করে আবার চেষ্টা করো অথবা প্রমাণসহ ask দাও।';
               history.push({ summary: 'done যাচাইয়ে আটকানো: ' + doneCheck.reasons[0] });
-              log('ভ্যালিডেটর: ' + doneCheck.reasons[0] + ' — আবার যাচাই করছি।', 'step');
+              log('এখনো কাজ পুরো শেষ হয়নি — যাচাই করছি: ' + doneCheck.reasons[0], 'step');
               continue;
+            }
+          }
+          if (state.useValidator && doneRejectedCount >= 3) {
+            var finalCheck = Logic.validateDoneClaim(action, snapshot, goal, {
+              lastValidation: lastActionValidation,
+              actionCount: executedActionCount,
+              startUrl: startUrl,
+              requireSubmitProof: /\b(submit|apply|register|order|send|book|checkout)\b|সাবমিট|আবেদন|জমা|অর্ডার|পাঠা/i.test(goal)
+            });
+            if (!finalCheck.ok) {
+              runOutcome = 'ask';
+              log('আমি নিশ্চিত হতে পারছি না কাজটা পুরো শেষ হয়েছে কিনা — পেজে এখনো বাকি দেখাচ্ছে: ' + finalCheck.reasons[0] + ' একটু দেখে নিয়ে বলুন কী করব।', 'step');
+              return;
             }
           }
           runOutcome = 'done';
@@ -6620,6 +6691,45 @@ if (typeof globalThis !== 'undefined') {
             step--;
             continue;
           }
+          /* Inline missing-info card: let user answer directly in chat OR
+           * fill the form themselves with auto-watch resume — never drop context. */
+          var askAnswer = await showInlineAskCard(
+            askNote || 'এই ধাপটা এগোতে কিছু তথ্য লাগছে।',
+            Array.isArray(action.missingFields) ? action.missingFields : [],
+            tab
+          );
+          if (stopped() || !askAnswer || askAnswer.mode === 'cancel') {
+            runOutcome = 'ask';
+            log(askNote || 'আপনার উত্তরের অপেক্ষায় কাজ থামানো হলো।', 'done');
+            return;
+          }
+          if (askAnswer.mode === 'manual') {
+            if (api.tabs && api.tabs.update && tab && tab.id != null) {
+              try { api.tabs.update(tab.id, { active: true }).catch(function () {}); } catch (e) {}
+            }
+            persistRunState('paused');
+            var manualResumed = await pauseCard(askKinds.length ? askKinds : ['manual-form'], {
+              tabId: tab.id, snapshot: snapshot, goal: goal,
+              kinds: askKinds.length ? askKinds : ['manual-form']
+            });
+            deadline = state.deadline;
+            persistRunState('running');
+            if (!manualResumed || stopped()) { log('থামানো হয়েছে।', 'err'); return; }
+            notice = 'ব্যবহারকারী নিজেই পেজে তথ্য পূরণ করেছেন — পেজটা যাচাই করে পরের ধাপ এগিয়ে নাও।';
+            step--;
+            continue;
+          }
+          if (askAnswer.mode === 'reply' && askAnswer.text) {
+            log(askAnswer.text, 'me');
+            var safeAns = Logic.redactSensitiveText(askAnswer.text);
+            notice = 'ব্যবহারকারী চ্যাটে প্রয়োজনীয় তথ্য দিয়েছেন: "' + safeAns + '" — এখন কাজটা ঠিক এই ধাপ থেকে এগিয়ে নাও।';
+            history.push({ summary: 'ইউজার উত্তর দিয়েছেন' });
+            if (Logic.updateScratchpad) {
+              Logic.updateScratchpad(scratchpad, { fact: 'ইউজার দিয়েছেন: ' + safeAns });
+            }
+            step--;
+            continue;
+          }
           runOutcome = 'ask';
           log(action.note || 'আরও তথ্য লাগবে।', 'done');
           return;
@@ -6649,6 +6759,19 @@ if (typeof globalThis !== 'undefined') {
             'পেমেন্ট করবেন। আবার পেমেন্ট না করে অবস্থা যাচাই করো বা ask দাও।';
           history.push({ summary: summary + ' → পেমেন্ট সাবমিট আটকানো হয়েছে' });
           continue;
+        }
+        /* Duplicate-submit idempotency guard: block accidental double click on
+         * Submit/Order/Apply buttons while the URL hasn't changed. */
+        if (target && (action.a === 'click' || (action.a === 'type' && action.submit)) &&
+            Logic.isSubmitElement && Logic.isSubmitElement(target) && Logic.isDuplicateSubmit) {
+          var subKey = (target.cssPath || target.label || action.ref) + '|' + action.a;
+          if (Logic.isDuplicateSubmit(lastSubmitLock, subKey, tab.url, false)) {
+            notice = 'এই সাবমিট বাটনটা একটু আগেই চাপা হয়েছে এবং পেজ এখনো বদলায়নি — দুবার জমা না দিতে ক্লিক আটকানো হলো।';
+            history.push({ summary: 'ডুপ্লিকেট সাবমিট আটকানো হয়েছে' });
+            log('ডুপ্লিকেট সাবমিট আটকানো হয়েছে — পেজের সাড়া যাচাই করছি।', 'step');
+            continue;
+          }
+          lastSubmitLock = { key: subKey, url: String(tab.url || ''), ts: Date.now() };
         }
         /* No secret store / placeholder resolution exists: a
          * {{secret:…}} type action is blocked, never typed. */
@@ -7122,8 +7245,67 @@ if (typeof globalThis !== 'undefined') {
               }
             }
           }
+        } else if (action.a === 'upload_file') {
+          var sentUp = Logic.evaluateSentinelPolicy ? Logic.evaluateSentinelPolicy({
+            action: action, pageUrl: tab.url, allowedDomains: state.allowedDomains, customerDataPage: !!customerDataPage
+          }) : { decision: 'confirm', reason: 'local-file-upload', reversible: false, action: 'upload_file' };
+          if (Logic.appendSentinelEvent) {
+            sentinelLog = Logic.appendSentinelEvent(sentinelLog, Object.assign({ url: tab.url }, sentUp));
+            state.sentinelLog = sentinelLog;
+          }
+          if (sentUp.decision === 'block') {
+            notice = 'Sentinel নীতিতে ফাইল আপলোড আটকানো হয়েছে (' + sentUp.reason + ')।';
+            result = { ok: false, blocked: sentUp.reason, change: 'no_change' };
+          } else if (!state.optInCdp) {
+            notice = 'ফাইল আপলোডের জন্য সেটিংসে ঐচ্ছিক CDP মোড চালু করুন অথবা নিজে ফাইল বেছে নিন।';
+            result = { ok: false, change: 'no_change' };
+          } else {
+            var upOk = await confirmCard({
+              title: 'ফাইল আপলোডের অনুমতি',
+              reason: 'স্থানীয় ফাইল এই সাইটে আপলোড করা হবে:',
+              actionLabel: 'আপলোড',
+              origin: origin,
+              detail: (action.files || []).join(', '),
+              tier: 'red',
+              allowSessionApprove: false
+            });
+            if (!upOk || stopped()) {
+              result = { ok: false, change: 'no_change' };
+              notice = 'ব্যবহারকারী ফাইল আপলোডের অনুমতি দেননি।';
+            } else if (await ensureCdpAttached(tab.id)) {
+              var upTargetEl = (snapshot.elements || []).find(function (e) { return e.ref === action.ref; });
+              var upSel = action.selector || (upTargetEl && upTargetEl.cssPath) || 'input[type="file"]';
+              var upRes = await cdpCall({
+                type: 'cdp-set-file-path',
+                tabId: tab.id,
+                selector: upSel,
+                files: action.files,
+                confirmed: true
+              });
+              if (upRes && upRes.ok) {
+                log('✓ CDP ফাইল আপলোড সম্পন্ন (' + (upRes.count || 1) + 'টি)', 'done');
+                result = { ok: true, cdpUsed: true, change: 'changed' };
+              } else {
+                notice = 'ফাইল আপলোড ব্যর্থ হয়েছে (' + ((upRes && upRes.error) || 'error') + ')।';
+                result = { ok: false, change: 'no_change' };
+              }
+            } else {
+              result = { ok: false, change: 'no_change' };
+            }
+          }
         } else {
-          if (action.a === 'click_at' && state.optInCdp && !customerDataPage && !safety.pause) {
+          if (Logic.evaluateSentinelPolicy && Logic.appendSentinelEvent) {
+            var sEval = Logic.evaluateSentinelPolicy({
+              action: action, pageUrl: tab.url, allowedDomains: state.allowedDomains, customerDataPage: !!customerDataPage
+            });
+            sentinelLog = Logic.appendSentinelEvent(sentinelLog, Object.assign({ url: tab.url }, sEval));
+            state.sentinelLog = sentinelLog;
+            if (sEval.decision === 'block') {
+              notice = 'Sentinel নীতিতে এই কাজটি আটকানো হয়েছে (' + sEval.reason + ')।';
+              result = { ok: false, blocked: sEval.reason, change: 'no_change' };
+            }
+          }
+          if (!result && action.a === 'click_at' && state.optInCdp && !customerDataPage && !safety.pause) {
             var cdpAtOk = await ensureCdpAttached(tab.id);
             if (cdpAtOk) {
               var atVw = Number((snapshot && snapshot.viewport && snapshot.viewport.w) || 1280);
@@ -7142,6 +7324,16 @@ if (typeof globalThis !== 'undefined') {
               type: 'execute', action: action, snapshotId: snapshot.snapshotId,
               runId: runId, deadline: deadline
             }, { beforeUrl: tab.url });
+          }
+          if (action.a === 'extract_structured' && result && result.ok && Array.isArray(result.rows)) {
+            if (Logic.updateScratchpad) {
+              Logic.updateScratchpad(scratchpad, {
+                url: tab.url,
+                extractedRows: result.rows.length,
+                fact: 'তোলা হয়েছে ' + result.rows.length + ' সারি (' + (action.selector || 'auto') + ')'
+              });
+            }
+            notice = 'তোলা তথ্য (' + result.rows.length + ' সারি): ' + JSON.stringify(result.rows.slice(0, 12)).slice(0, 600);
           }
           if (stopped()) return;
           if (result && result.stopped) { log('থামানো হয়েছে।', 'err'); return; }
@@ -7314,10 +7506,22 @@ if (typeof globalThis !== 'undefined') {
           log('কাজ একই চক্রে আটকে গেছে (কোনো নতুন অগ্রগতি নেই), থামলাম।', 'err');
           return;
         }
+        if (pendingBatch.length && (change === 'error' || change === 'no_change' || change === 'navigated' || (result && result.stale))) {
+          pendingBatch = [];
+        }
+        if (Logic.updateScratchpad) {
+          Logic.updateScratchpad(scratchpad, {
+            url: tab && tab.url,
+            failure: (change === 'error' || change === 'no_change') ? summary : ''
+          });
+        }
         history.push({ summary: summary + ' → ' + change });
+        var subProg = Logic.evaluateSubtaskProgress
+          ? Logic.evaluateSubtaskProgress(action, change, lastActionValidation)
+          : { completed: verifiedRes.verified && change === 'navigated' };
         taskPlan = Logic.advanceTaskPlan(taskPlan, {
           status: 'running',
-          subtaskCompleted: verifiedRes.verified && (change === 'navigated' || step % Math.max(2, Math.ceil(runSettings.maxSteps / Math.max(1, taskPlan.subtasks.length))) === 0)
+          subtaskCompleted: !!subProg.completed
         });
         renderPlanBar(taskPlan, step, runSettings.maxSteps, Date.now() - startedAt);
         saveCheckpoint({
@@ -7476,6 +7680,10 @@ if (typeof globalThis !== 'undefined') {
             recipeCacheable = false;
           }
         }
+        if (action.a === 'navigate' && tab && tab.url && Logic.pushUndoEntry) {
+          undoStack = Logic.pushUndoEntry(undoStack, { kind: 'navigate', url: tab.url });
+        }
+        if (change !== 'error' && action.a !== 'wait') executedActionCount++;
         if (localAction && !localDone) {
           localDone = true;
           runOutcome = 'done';
@@ -7494,7 +7702,12 @@ if (typeof globalThis !== 'undefined') {
       runOutcome = 'error';
       log(Logic.friendlyErrorBn(err), 'err');
     } finally {
+      if (state.takeoverTimer) { clearInterval(state.takeoverTimer); state.takeoverTimer = null; }
       releaseWakeLock();
+      if (screencastActiveTabId != null && api.runtime && typeof api.runtime.sendMessage === 'function') {
+        try { api.runtime.sendMessage({ type: 'cdp-screencast-stop', tabId: screencastActiveTabId }).catch(function () {}); } catch (e) {}
+        screencastActiveTabId = null;
+      }
       if (state.optInCdp && (cdpAttachedTabId != null || state.pinnedTabId != null) && api.runtime && typeof api.runtime.sendMessage === 'function') {
         var detId = cdpAttachedTabId != null ? cdpAttachedTabId : state.pinnedTabId;
         cdpAttachedTabId = null;
@@ -7507,6 +7720,9 @@ if (typeof globalThis !== 'undefined') {
       persistRunState(state.stopRequested && runOutcome === 'finished'
         ? 'stopped' : runOutcome);
       state.runSettings = null;
+      if (runOutcome === 'done' && agentCreatedTabIds && agentCreatedTabIds.size > 0) {
+        offerTempTabCleanup(Array.from(agentCreatedTabIds));
+      }
       if (stepTimings.length) {
         var ts = Logic.timingSummary(stepTimings);
         var ms2 = Logic.timingSummary(modelTimings);
@@ -8025,7 +8241,7 @@ if (typeof globalThis !== 'undefined') {
       listEl.appendChild(li);
     });
   }
-  function saveCheckpoint(label) {
+  function saveEditorCheckpoint(label) {
     if (!cwState.checkpoints || !cwState.editor) return;
     var path = cwState.activePath || 'scratch.txt';
     cwState.checkpoints.push({
@@ -8613,7 +8829,7 @@ if (typeof globalThis !== 'undefined') {
     if (redoBtn) redoBtn.addEventListener('click', function () { if (cwState.editor) { cwState.editor.redo(); updateUndoRedoButtons(); } });
     var cpBtn = $('editor-checkpoint-btn');
     if (cpBtn) cpBtn.addEventListener('click', function () {
-      saveCheckpoint('ম্যানুয়াল চেকপয়েন্ট');
+      saveEditorCheckpoint('ম্যানুয়াল চেকপয়েন্ট');
       log('✓ চেকপয়েন্ট সেভ হয়েছে।', 'done');
     });
     var cpUndoBtn = $('checkpoint-undo-btn');
@@ -8647,7 +8863,7 @@ if (typeof globalThis !== 'undefined') {
       var pending = cwState.pendingDiff;
       var card = $('diff-approval-card');
       if (!pending) return;
-      saveCheckpoint('কমিটের আগের অবস্থা');
+      saveEditorCheckpoint('কমিটের আগের অবস্থা');
       if (cwState.connected && cwState.repo && ((pending.repo || '') !== cwState.repo || (pending.branch || '') !== (cwState.branch || ''))) { log('Repo/branch বদলে গেছে — diff আবার দেখে অনুমোদন করুন।', 'err'); cwState.pendingDiff = null; if (card) card.hidden = true; return; }
       if (cwState.connected && cwState.repo && GH && pending.path) {
         var msgIn = $('gh-commit-msg');
@@ -8827,7 +9043,7 @@ if (typeof globalThis !== 'undefined') {
     }
     var goal = $('goal').value.trim();
     if (!goal) { log('আগে লিখুন কী করতে হবে।', 'err'); return; }
-    var chatTool = detectChatToolIntent(goal);
+    var chatTool = state.directBrowserMode ? '' : detectChatToolIntent(goal);
     if (chatTool && chatTool !== 'coding' && chatTool !== 'website') {
       log(goal, 'me');
       $('goal').value = '';
@@ -9124,6 +9340,176 @@ if (typeof globalThis !== 'undefined') {
       log('শুরু বোতাম এখন প্রস্তুত নয় — সেটিংস দেখে শুরু করুন।', 'step');
     }
   }
+  function showInlineAskCard(noteText, missingFields) {
+    return new Promise(function (resolve) {
+      var host = $('log');
+      if (!host) { resolve({ mode: 'cancel' }); return; }
+      var card = document.createElement('div');
+      card.className = 'ask-inline-card';
+      card.setAttribute('role', 'region');
+      card.setAttribute('aria-label', 'তথ্য প্রয়োজন');
+      var title = document.createElement('p');
+      title.className = 'ask-inline-title';
+      title.textContent = noteText || 'এই ধাপটা এগোতে কিছু তথ্য লাগছে।';
+      card.appendChild(title);
+      if (Array.isArray(missingFields) && missingFields.length) {
+        var ul = document.createElement('ul');
+        ul.className = 'ask-inline-list';
+        missingFields.slice(0, 8).forEach(function (f) {
+          var li = document.createElement('li');
+          li.textContent = String(f);
+          ul.appendChild(li);
+        });
+        card.appendChild(ul);
+      }
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'ask-inline-input';
+      input.placeholder = 'এখানে তথ্য লিখে দিন…';
+      input.setAttribute('aria-label', 'প্রয়োজনীয় তথ্য');
+      card.appendChild(input);
+      var actions = document.createElement('div');
+      actions.className = 'ask-inline-actions';
+      var sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'btn-primary btn-compact';
+      sendBtn.textContent = 'উত্তর দিয়ে এগিয়ে নাও';
+      var manualBtn = document.createElement('button');
+      manualBtn.type = 'button';
+      manualBtn.className = 'btn-secondary btn-compact';
+      manualBtn.textContent = 'আমি নিজে পূরণ করব';
+      var cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn-ghost btn-compact';
+      cancelBtn.textContent = 'পরে করব';
+      var done = false;
+      var finish = function (res) {
+        if (done) return;
+        done = true;
+        if (state.cardResolve === stopDismiss) state.cardResolve = null;
+        sendBtn.disabled = true;
+        manualBtn.disabled = true;
+        cancelBtn.disabled = true;
+        input.disabled = true;
+        resolve(res);
+      };
+      var stopDismiss = function () { finish({ mode: 'cancel' }); };
+      state.cardResolve = stopDismiss;
+      sendBtn.addEventListener('click', function () {
+        var val = input.value.trim();
+        if (!val) { input.focus(); return; }
+        finish({ mode: 'reply', text: val });
+      });
+      input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && input.value.trim()) {
+          ev.preventDefault();
+          finish({ mode: 'reply', text: input.value.trim() });
+        }
+      });
+      manualBtn.addEventListener('click', function () { finish({ mode: 'manual' }); });
+      cancelBtn.addEventListener('click', function () { finish({ mode: 'cancel' }); });
+      actions.appendChild(sendBtn);
+      actions.appendChild(manualBtn);
+      actions.appendChild(cancelBtn);
+      card.appendChild(actions);
+      host.appendChild(card);
+      host.scrollTop = host.scrollHeight;
+      try { input.focus(); } catch (e) {}
+    });
+  }
+
+  function startTakeoverAutoWatch(tabId) {
+    if (state.takeoverTimer) { clearInterval(state.takeoverTimer); state.takeoverTimer = null; }
+    if (tabId == null) return;
+    var baseUrl = '';
+    var baseSig = '';
+    var hasBase = false;
+    var lastChangeAt = 0;
+    var sawChange = false;
+    var inFlight = false;
+    var startedAt = Date.now();
+    sendToTab(tabId, { type: 'snapshot' }).then(function (r) {
+      if (!hasBase && r && r.ok && r.snapshot) {
+        baseUrl = String(r.snapshot.url || '');
+        baseSig = Logic.snapshotSignature(r.snapshot);
+        hasBase = true;
+      }
+    }).catch(function () {});
+    state.takeoverTimer = setInterval(function () {
+      var pauseActive = state.interrupt &&
+        (state.interrupt.status === 'paused' || state.interrupt.pendingIntent === 'pause');
+      if (!state.running || !pauseActive || Date.now() - startedAt > 180000) {
+        clearInterval(state.takeoverTimer);
+        state.takeoverTimer = null;
+        return;
+      }
+      if (inFlight) return;
+      inFlight = true;
+      sendToTab(tabId, { type: 'snapshot' }).then(function (r) {
+        inFlight = false;
+        if (!r || !r.ok || !r.snapshot) return;
+        var curUrl = String(r.snapshot.url || '');
+        var curSig = Logic.snapshotSignature(r.snapshot);
+        if (!hasBase) {
+          baseUrl = curUrl;
+          baseSig = curSig;
+          hasBase = true;
+          return;
+        }
+        if ((baseUrl && curUrl !== baseUrl) || (baseSig && curSig !== baseSig)) {
+          if (!sawChange || curUrl !== baseUrl || curSig !== baseSig) {
+            sawChange = true;
+            baseUrl = curUrl;
+            baseSig = curSig;
+            lastChangeAt = Date.now();
+          }
+        }
+        if (sawChange && Date.now() - lastChangeAt >= 1800) {
+          if (state.running && state.interrupt && state.interrupt.status === 'paused') {
+            clearInterval(state.takeoverTimer);
+            state.takeoverTimer = null;
+            log('দেখলাম আপনি ধাপটা শেষ করেছেন — এখন পরের ধাপ করছি…', 'step');
+            handleInterrupt('আবার শুরু', 'takeover-auto');
+            refreshPauseBtn();
+          }
+        }
+      }).catch(function () { inFlight = false; });
+    }, 1000);
+  }
+
+  function offerTempTabCleanup(tabIds) {
+    var host = $('log');
+    if (!host || !Array.isArray(tabIds) || !tabIds.length) return;
+    var bar = document.createElement('div');
+    bar.className = 'tab-cleanup-bar';
+    var msg = document.createElement('span');
+    msg.textContent = 'কাজের জন্য খোলা ' + tabIds.length + 'টি অস্থায়ী ট্যাব বন্ধ করবেন?';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-secondary btn-compact';
+    btn.textContent = 'সব বন্ধ করুন';
+    btn.addEventListener('click', function () {
+      tabIds.forEach(function (id) {
+        if (api.tabs && api.tabs.remove) {
+          try { Promise.resolve(api.tabs.remove(id)).catch(function () {}); } catch (e) {}
+        }
+      });
+      bar.textContent = '✓ অস্থায়ী ট্যাবগুলো বন্ধ করা হয়েছে।';
+    });
+    var keepBtn = document.createElement('button');
+    keepBtn.type = 'button';
+    keepBtn.className = 'btn-ghost btn-compact';
+    keepBtn.textContent = 'রাখুন';
+    keepBtn.addEventListener('click', function () {
+      bar.remove();
+    });
+    bar.appendChild(msg);
+    bar.appendChild(btn);
+    bar.appendChild(keepBtn);
+    host.appendChild(bar);
+    host.scrollTop = host.scrollHeight;
+  }
+
   if (api.runtime && api.runtime.onMessage &&
       api.runtime.onMessage.addListener) {
     api.runtime.onMessage.addListener(function (msg, sender) {
@@ -9139,6 +9525,21 @@ if (typeof globalThis !== 'undefined') {
          * থামো — never the থামুন pause. */
         if (state.running) handleInterrupt('থামো', 'mini');
         else log('কোনো কাজ চলছে না।', 'step');
+      } else if (msg && msg.type === 'user-takeover') {
+        if (state.running && state.interrupt && state.interrupt.status !== 'paused' &&
+            (!msg.runId || !state.runId || msg.runId === state.runId)) {
+          log('আপনি কাজটা হাতে নিয়েছেন — শেষ হলেই আমি পেজ চেক করে পরের ধাপ করছি।', 'step');
+          togglePause('takeover');
+          startTakeoverAutoWatch(state.pinnedTabId);
+        }
+      } else if (msg && msg.type === 'cdp-screencast-frame' && typeof msg.dataUrl === 'string') {
+        if (msg.tabId === state.pinnedTabId && !state.pauseCardOpen && /^data:image\/jpeg;base64,/.test(msg.dataUrl)) {
+          var liveImg = $('preview-img');
+          if (liveImg) {
+            liveImg.src = msg.dataUrl;
+            liveImg.hidden = false;
+          }
+        }
       } else if (msg && msg.type === 'mini-pause') {
         togglePause('mini');
       } else if (msg && msg.type === 'mini-resume') {
@@ -9811,6 +10212,39 @@ if (typeof globalThis !== 'undefined') {
       }
       liveAttemptFailed(parsed.errorKind ||
         Logic.classifyLiveError(parsed.message, parsed.code));
+      return;
+    }
+    if (parsed.type === 'toolCall' && Array.isArray(parsed.calls)) {
+      parsed.calls.forEach(function (fc) {
+        var resp = { ok: true };
+        try {
+          if (fc.name === 'execute_browser_goal' && fc.args && typeof fc.args.goal === 'string') {
+            handleVoiceText(fc.args.goal, { autoStart: true });
+            resp = { ok: true, status: 'started' };
+          } else if (fc.name === 'pause_agent') {
+            if (state.running && state.interrupt.status !== 'paused') togglePause('live-tool');
+            resp = { ok: true, status: 'paused' };
+          } else if (fc.name === 'resume_agent') {
+            if (state.running && state.interrupt.status === 'paused') handleInterrupt('আবার শুরু', 'live-tool');
+            resp = { ok: true, status: 'resumed' };
+          } else if (fc.name === 'stop_agent') {
+            if (state.running) handleInterrupt('থামো', 'live-tool');
+            resp = { ok: true, status: 'stopped' };
+          } else if (fc.name === 'highlight_element' && fc.args && fc.args.ref && state.pinnedTabId != null) {
+            sendToTab(state.pinnedTabId, {
+              type: 'tutor-annotate',
+              ref: Number(fc.args.ref),
+              label: fc.args.label || 'এখানে দেখুন'
+            }).catch(function () {});
+            resp = { ok: true, highlighted: true };
+          }
+        } catch (e) { resp = { ok: false, error: 'tool-failed' }; }
+        try {
+          if (s.ws && s.ws.readyState === 1 && Logic.liveToolResponseMessage) {
+            s.ws.send(JSON.stringify(Logic.liveToolResponseMessage(fc.id, fc.name, resp)));
+          }
+        } catch (e) {}
+      });
       return;
     }
     if (parsed.type !== 'serverContent') return;

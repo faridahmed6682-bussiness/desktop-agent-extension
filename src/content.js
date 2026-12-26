@@ -3659,6 +3659,187 @@
         }
         return { ok: false, reason: 'no-element-at-point', coords: { x: vx, y: vy }, change: 'no_change' };
       }
+      if (action.a === 'type_at') {
+        var tvW = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+        var tvH = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+        var tvX = action.normalized ? Math.round((action.x / 1000) * tvW) : Math.round(action.x);
+        var tvY = action.normalized ? Math.round((action.y / 1000) * tvH) : Math.round(action.y);
+        tvX = Math.max(0, Math.min(tvW - 1, tvX));
+        tvY = Math.max(0, Math.min(tvH - 1, tvY));
+        var tHit = null;
+        try { tHit = document.elementFromPoint(tvX, tvY); } catch (e) {}
+        if (!tHit || isOverlayNode(tHit)) {
+          return { ok: false, reason: 'no-element-at-point', coords: { x: tvX, y: tvY }, change: 'no_change' };
+        }
+        var tDesc = describe(tHit, 0);
+        if (Logic.isSecretElement(tDesc)) {
+          return { ok: false, blocked: 'secret-field', change: 'error' };
+        }
+        if (Logic.isPaymentElement && Logic.isPaymentElement(tDesc)) {
+          return { ok: false, blocked: 'payment-element', change: 'error' };
+        }
+        placeCursor({ x: tvX, y: tvY });
+        setCursorState('arrive-type');
+        await pressEffect(tvX, tvY);
+        try { tHit.focus(); } catch (e) {}
+        var tVal = String(action.text || '');
+        if ('value' in tHit && typeof tHit.value === 'string') {
+          var tProto = (tHit.tagName || '').toLowerCase() === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          var tSetter = Object.getOwnPropertyDescriptor(tProto, 'value');
+          if (tSetter && tSetter.set) tSetter.set.call(tHit, tVal); else tHit.value = tVal;
+          tHit.dispatchEvent(new Event('input', { bubbles: true }));
+          tHit.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (tHit.isContentEditable) {
+          tHit.textContent = tVal;
+          tHit.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          return { ok: false, reason: 'value-not-set', coords: { x: tvX, y: tvY }, change: 'no_change' };
+        }
+        if (action.submit) {
+          tHit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+          tHit.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+        }
+        await settle();
+        scheduleCursorHide();
+        return { ok: true, coords: { x: tvX, y: tvY }, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'double_click' || action.a === 'right_click') {
+        var mCheck = revalidate(action, snapshotId);
+        if (mCheck.decision === 'stale') return { ok: false, stale: true, reason: mCheck.reason };
+        var mEl = mCheck.el;
+        var mDesc = describe(mEl, action.ref);
+        if (Logic.isSecretElement(mDesc)) return { ok: false, blocked: 'secret-field', change: 'error' };
+        if (Logic.isPaymentElement && Logic.isPaymentElement(mDesc)) return { ok: false, blocked: 'payment-element', change: 'error' };
+        await ensureVisible(mEl);
+        if (stopped()) { hideCursorNow(); return { ok: false, stopped: true, change: 'error' }; }
+        var mPt = elementCenter(mEl);
+        showRing(mEl);
+        await glideTo(mPt.x, mPt.y);
+        placeCursor(mPt);
+        var mOpts = { bubbles: true, cancelable: true, view: (mEl.ownerDocument && mEl.ownerDocument.defaultView) || window, clientX: mPt.x, clientY: mPt.y, button: action.a === 'right_click' ? 2 : 0 };
+        try {
+          if (action.a === 'double_click') {
+            mEl.dispatchEvent(new MouseEvent('mousedown', Object.assign({}, mOpts, { detail: 1 })));
+            mEl.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, mOpts, { detail: 1 })));
+            mEl.dispatchEvent(new MouseEvent('click', Object.assign({}, mOpts, { detail: 1 })));
+            mEl.dispatchEvent(new MouseEvent('mousedown', Object.assign({}, mOpts, { detail: 2 })));
+            mEl.dispatchEvent(new MouseEvent('mouseup', Object.assign({}, mOpts, { detail: 2 })));
+            mEl.dispatchEvent(new MouseEvent('click', Object.assign({}, mOpts, { detail: 2 })));
+            mEl.dispatchEvent(new MouseEvent('dblclick', Object.assign({}, mOpts, { detail: 2 })));
+          } else {
+            mEl.dispatchEvent(new MouseEvent('mousedown', mOpts));
+            mEl.dispatchEvent(new MouseEvent('mouseup', mOpts));
+            mEl.dispatchEvent(new MouseEvent('contextmenu', mOpts));
+          }
+        } catch (e) {}
+        await settle();
+        scheduleCursorHide();
+        return { ok: true, coords: mPt, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'drag_drop') {
+        var srcCheck = revalidate(action, snapshotId);
+        if (srcCheck.decision === 'stale') return { ok: false, stale: true, reason: srcCheck.reason };
+        var dstEntry = state.refs.get(action.toRef);
+        if (!dstEntry || !dstEntry.el || !dstEntry.el.isConnected) {
+          return { ok: false, stale: true, reason: 'target-disconnected' };
+        }
+        var srcEl = srcCheck.el;
+        var dstEl = dstEntry.el;
+        if (Logic.isSecretElement(describe(srcEl, action.ref)) || Logic.isSecretElement(describe(dstEl, action.toRef))) {
+          return { ok: false, blocked: 'secret-field', change: 'error' };
+        }
+        await ensureVisible(srcEl);
+        var sPt = elementCenter(srcEl);
+        var dPt = elementCenter(dstEl);
+        showRing(srcEl);
+        await glideTo(sPt.x, sPt.y);
+        placeCursor(sPt);
+        var dt = null;
+        try { dt = typeof DataTransfer === 'function' ? new DataTransfer() : null; } catch (e) {}
+        var dView = window;
+        try {
+          srcEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: sPt.x, clientY: sPt.y, view: dView }));
+          if (typeof DragEvent === 'function') {
+            srcEl.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, clientX: sPt.x, clientY: sPt.y, dataTransfer: dt }));
+          }
+          await glideTo(dPt.x, dPt.y);
+          if (typeof DragEvent === 'function') {
+            dstEl.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, clientX: dPt.x, clientY: dPt.y, dataTransfer: dt }));
+            dstEl.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: dPt.x, clientY: dPt.y, dataTransfer: dt }));
+            dstEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: dPt.x, clientY: dPt.y, dataTransfer: dt }));
+          }
+          dstEl.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: dPt.x, clientY: dPt.y, view: dView }));
+          if (typeof DragEvent === 'function') {
+            srcEl.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, clientX: dPt.x, clientY: dPt.y, dataTransfer: dt }));
+          }
+        } catch (e) {}
+        await settle();
+        scheduleCursorHide();
+        return { ok: true, coords: dPt, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'clear_field') {
+        var cCheck = revalidate(action, snapshotId);
+        if (cCheck.decision === 'stale') return { ok: false, stale: true, reason: cCheck.reason };
+        var cEl = cCheck.el;
+        if (Logic.isSecretElement(describe(cEl, action.ref))) {
+          return { ok: false, blocked: 'secret-field', change: 'error' };
+        }
+        await ensureVisible(cEl);
+        if ('value' in cEl && typeof cEl.value === 'string') {
+          var cProto = (cEl.tagName || '').toLowerCase() === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          var cSetter = Object.getOwnPropertyDescriptor(cProto, 'value');
+          if (cSetter && cSetter.set) cSetter.set.call(cEl, ''); else cEl.value = '';
+          cEl.dispatchEvent(new Event('input', { bubbles: true }));
+          cEl.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (cEl.isContentEditable) {
+          cEl.textContent = '';
+          cEl.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          return { ok: false, reason: 'not-editable', change: 'no_change' };
+        }
+        await settle();
+        return { ok: true, change: Logic.classifyChange(before, pageState()) };
+      }
+      if (action.a === 'extract_structured') {
+        var exMax = Math.max(1, Math.min(100, Number(action.maxRows) || 30));
+        var exSel = String(action.selector || '').trim();
+        var exNodes = [];
+        try {
+          if (exSel) {
+            exNodes = Array.prototype.slice.call(document.querySelectorAll(exSel));
+          } else {
+            exNodes = Array.prototype.slice.call(document.querySelectorAll('table tbody tr, table tr'));
+            if (!exNodes.length) {
+              exNodes = Array.prototype.slice.call(document.querySelectorAll('main article, article, [role="listitem"]'));
+            }
+          }
+        } catch (e) {
+          return { ok: false, reason: 'bad-selector', change: 'no_change' };
+        }
+        var rowsOut = [];
+        for (var ri = 0; ri < exNodes.length && rowsOut.length < exMax; ri++) {
+          var rn = exNodes[ri];
+          if (isOverlayNode(rn) || !isVisible(rn)) continue;
+          if ((rn.tagName || '').toLowerCase() === 'tr') {
+            var cells = Array.prototype.map.call(rn.querySelectorAll('th, td'), function (td) {
+              return Logic.redactCustomerText(Logic.cleanText(td.innerText || td.textContent || '', 120));
+            }).filter(Boolean);
+            if (cells.length) rowsOut.push(cells);
+          } else {
+            var rowTxt = Logic.redactCustomerText(Logic.cleanText(rn.innerText || rn.textContent || '', 220));
+            if (rowTxt) rowsOut.push([rowTxt]);
+          }
+        }
+        return { ok: true, rows: rowsOut, rowCount: rowsOut.length, change: rowsOut.length ? 'changed' : 'no_change' };
+      }
+      if (action.a === 'annotate') {
+        var aCheck = revalidate(action, snapshotId);
+        if (aCheck.decision === 'stale') return { ok: false, stale: true, reason: aCheck.reason };
+        var aEl = aCheck.el;
+        await ensureVisible(aEl);
+        showTutorAnnotation(aEl, action.label || 'এখানে লক্ষ্য করুন', action.color || '#f59e0b');
+        return { ok: true, annotated: true, change: 'changed' };
+      }
       if (action.a === 'hover') {
         var hCheck = revalidate(action, snapshotId);
         if (hCheck.decision === 'stale') return { ok: false, stale: true, reason: hCheck.reason };
@@ -4262,5 +4443,86 @@
       sendResponse({ ok: true, frames: xFrames });
       return;
     }
+    if (msg.type === 'tutor-annotate') {
+      var tEntry = state.refs.get(Number(msg.ref));
+      if (!tEntry || !tEntry.el || !tEntry.el.isConnected) {
+        sendResponse({ ok: false, reason: 'stale-ref' });
+        return;
+      }
+      try { tEntry.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+      showTutorAnnotation(tEntry.el, msg.label || 'এখানে ক্লিক করুন', msg.color || '#f59e0b');
+      sendResponse({ ok: true });
+      return;
+    }
   });
+
+  /* ---------- Skydive-style Tutor Annotation Overlay ---------- */
+  var tutorTimer = null;
+  var tutorHost = null;
+  function showTutorAnnotation(el, labelText, color) {
+    try {
+      if (tutorTimer) { clearTimeout(tutorTimer); tutorTimer = null; }
+      if (tutorHost && tutorHost.parentNode) tutorHost.parentNode.removeChild(tutorHost);
+      tutorHost = null;
+      if (!el || !el.getBoundingClientRect) return;
+      var rect = el.getBoundingClientRect();
+      if (!rect || rect.width < 2 || rect.height < 2) return;
+      var safeColor = /^#[0-9a-fA-F]{3,8}$/.test(String(color || '')) ? color : '#f59e0b';
+      var host = document.createElement('div');
+      host.setAttribute('data-ba-overlay', 'tutor');
+      host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483645;';
+      var tutorShadowOpts = { mode: 'closed' };
+      var root = host.attachShadow ? host.attachShadow(tutorShadowOpts) : host;
+      var ring = document.createElement('div');
+      ring.style.cssText = 'position:fixed;left:' + Math.round(rect.left - 4) + 'px;top:' + Math.round(rect.top - 4) +
+        'px;width:' + Math.round(rect.width + 8) + 'px;height:' + Math.round(rect.height + 8) +
+        'px;border:3px solid ' + safeColor + ';border-radius:10px;box-shadow:0 0 0 4px rgba(245,158,11,0.22);pointer-events:none;';
+      var tip = document.createElement('div');
+      tip.textContent = Logic.cleanText(String(labelText || ''), 120);
+      var tipTop = Math.max(8, Math.round(rect.top - 36));
+      tip.style.cssText = 'position:fixed;left:' + Math.max(8, Math.round(rect.left)) + 'px;top:' + tipTop +
+        'px;background:#111827;color:#fff;font:600 12px/1.3 system-ui,sans-serif;padding:5px 10px;border-radius:8px;border:1px solid ' + safeColor + ';pointer-events:none;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+      root.appendChild(ring);
+      if (tip.textContent) root.appendChild(tip);
+      (document.documentElement || document.body).appendChild(host);
+      tutorHost = host;
+      tutorTimer = setTimeout(function () {
+        if (tutorHost && tutorHost.parentNode) tutorHost.parentNode.removeChild(tutorHost);
+        tutorHost = null;
+        tutorTimer = null;
+      }, 4500);
+    } catch (e) {}
+  }
+
+  /* ---------- Skydive-style Instant Human Takeover ---------- */
+  var lastTakeoverAt = 0;
+  function notifyHumanTakeover(ev, kind) {
+    if (!ev || ev.isTrusted !== true) return;
+    if (!state.activeRunId) return;
+    if (ev.target && isOverlayNode(ev.target)) return;
+    var now = Date.now();
+    if (now - lastTakeoverAt < 1200) return;
+    lastTakeoverAt = now;
+    try {
+      if (api && api.runtime && typeof api.runtime.sendMessage === 'function') {
+        var p = api.runtime.sendMessage({
+          type: 'user-takeover',
+          kind: kind,
+          runId: state.activeRunId,
+          ts: now
+        });
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+  try {
+    document.addEventListener('pointerdown', function (ev) {
+      if (ev && ev.isTrusted) notifyHumanTakeover(ev, 'pointer');
+    }, true);
+    document.addEventListener('keydown', function (ev) {
+      if (ev && ev.isTrusted && (ev.key === 'Escape' || ev.key === 'Tab' || (ev.key && ev.key.length === 1))) {
+        notifyHumanTakeover(ev, 'keyboard');
+      }
+    }, true);
+  } catch (e) {}
 })();
