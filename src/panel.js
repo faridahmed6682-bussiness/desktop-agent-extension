@@ -6545,7 +6545,7 @@ if (typeof globalThis !== 'undefined') {
     if (btn) btn.textContent = theme === 'dark' ? '☀️ লাইট' : '🌙 ডার্ক';
   }
   function setModeTab(tab) {
-    state.modeTab = (tab === 'coding' || tab === 'website') ? tab : 'browser';
+    state.modeTab = (tab === 'coding' || tab === 'website' || tab === 'shop') ? tab : 'browser';
     document.querySelectorAll('[data-mode-tab]').forEach(function (btn) {
       var on = btn.getAttribute('data-mode-tab') === state.modeTab;
       btn.classList.toggle('on', on);
@@ -6562,9 +6562,11 @@ if (typeof globalThis !== 'undefined') {
     if (live) live.hidden = state.modeTab !== 'browser';
     var cw = $('coding-workspace');
     if (cw) {
-      cw.hidden = state.modeTab === 'browser';
+      cw.hidden = state.modeTab !== 'coding' && state.modeTab !== 'website';
       if (!cw.hidden) ensureCodingWorkspaceMounted();
     }
+    var shop = $('shop-section');
+    if (shop) shop.hidden = state.modeTab !== 'shop';
     storageSet({ baModeTab: state.modeTab }).catch(function () {});
   }
 

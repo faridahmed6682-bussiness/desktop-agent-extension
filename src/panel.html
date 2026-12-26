@@ -33,6 +33,7 @@
   <button type="button" role="tab" data-mode-tab="browser" aria-selected="true" class="mode-tab on">🌐 ব্রাউজার</button>
   <button type="button" role="tab" data-mode-tab="coding" aria-selected="false" class="mode-tab">💻 কোডিং</button>
   <button type="button" role="tab" data-mode-tab="website" aria-selected="false" class="mode-tab">🏗️ ওয়েবসাইট</button>
+  <button type="button" role="tab" data-mode-tab="shop" aria-selected="false" class="mode-tab">🖥️ দোকান</button>
 </nav>
 <main class="app-main">
   <div class="stage-column">
@@ -184,6 +185,100 @@
               <ul id="checkpoint-list" class="checkpoint-list" aria-label="চেকপয়েন্ট তালিকা"></ul>
             </div>
           </div>
+        </div>
+      </section>
+      
+      <section id="shop-section" class="shop-section" hidden aria-label="কম্পিউটার দোকানের টুল">
+        <div class="cw-card">
+          <h2 class="cw-title">🖥️ কম্পিউটার দোকান — আবেদন ও ফর্ম</h2>
+          <p class="hint">কাস্টমারের তথ্য শুধু এই কম্পিউটারেই থাকে, কোথাও পাঠানো হয় না। পাসওয়ার্ড/OTP/CAPTCHA/পেমেন্টের ধাপে থেমে যাবে — ওগুলো নিজে করবেন।</p>
+          <p id="shop-status" class="hint" role="status" aria-live="polite"></p>
+          <label class="field-label" for="shop-customer">কাস্টমার</label>
+          <select id="shop-customer" aria-label="সেভ করা কাস্টমার"></select>
+          <div class="shop-grid">
+          <label class="field-label" for="shop-f-name">নাম (English)</label><input id="shop-f-name" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-nameBn">নাম (বাংলা)</label><input id="shop-f-nameBn" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-father">পিতার নাম</label><input id="shop-f-father" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-mother">মাতার নাম</label><input id="shop-f-mother" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-dob">জন্ম তারিখ</label><input id="shop-f-dob" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-nid">NID নম্বর</label><input id="shop-f-nid" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-phone">মোবাইল নম্বর</label><input id="shop-f-phone" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-email">ইমেইল</label><input id="shop-f-email" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-address">ঠিকানা</label><input id="shop-f-address" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-district">জেলা</label><input id="shop-f-district" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-upazila">উপজেলা</label><input id="shop-f-upazila" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-postOffice">ডাকঘর / পোস্ট কোড</label><input id="shop-f-postOffice" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-gender">লিঙ্গ</label><input id="shop-f-gender" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-religion">ধর্ম</label><input id="shop-f-religion" type="text" autocomplete="off">
+          <label class="field-label" for="shop-f-occupation">পেশা</label><input id="shop-f-occupation" type="text" autocomplete="off">
+          </div>
+          <label class="toggle-row" for="shop-consent"><input id="shop-consent" type="checkbox"><span>কাস্টমারের অনুমতি নিয়েছি তথ্য এই কম্পিউটারে রাখতে</span></label>
+          <div class="row cw-row">
+            <button id="shop-customer-save" type="button" class="btn-secondary shop-big">💾 কাস্টমার সেভ</button>
+            <button id="shop-customer-delete" type="button" class="btn-ghost shop-big">🗑 মুছুন</button>
+          </div>
+          <button id="shop-form-fill" type="button" class="btn-primary btn-full shop-big">📝 খোলা পেজের ফর্ম পূরণ করুন</button>
+          <label class="field-label" for="shop-checklist-type">আবেদনের ধরন — লাগবে এমন কাগজ</label>
+          <select id="shop-checklist-type" aria-label="আবেদনের ধরন"></select>
+          <ul id="shop-checklist" class="checkpoint-list"></ul>
+        </div>
+        <div class="cw-card">
+          <h2 class="cw-title">📤 আপলোড যাচাই</h2>
+          <input id="shop-upload-file" type="file" aria-label="আপলোডের ফাইল">
+          <div class="shop-grid">
+            <label class="field-label" for="shop-upload-maxkb">সর্বোচ্চ KB</label><input id="shop-upload-maxkb" type="number" min="0" placeholder="যেমন 100">
+            <label class="field-label" for="shop-upload-accept">লাগবে এমন ধরন</label><input id="shop-upload-accept" type="text" placeholder=".jpg,.pdf">
+          </div>
+          <button id="shop-upload-check" type="button" class="btn-secondary btn-full shop-big">✓ ফাইল ঠিক আছে কিনা দেখুন</button>
+        </div>
+        <div class="cw-card">
+          <h2 class="cw-title">🖼️ ছবি — পাসপোর্ট / resize / compress</h2>
+          <input id="shop-photo-file" type="file" accept="image/*" aria-label="ছবি বেছে নিন">
+          <div class="shop-grid">
+            <label class="field-label" for="shop-photo-preset">আকার</label>
+            <select id="shop-photo-preset">
+              <option value="passportBd">পাসপোর্ট ছবি (45×55mm)</option>
+              <option value="visa">ভিসা ছবি (35×45mm)</option>
+              <option value="stamp">স্ট্যাম্প ছবি (25×25mm)</option>
+              <option value="square300">300×300</option>
+              <option value="signature">স্বাক্ষর (300×80)</option>
+              <option value="">শুধু ছোট করুন (1200px)</option>
+            </select>
+            <label class="field-label" for="shop-photo-maxkb">সর্বোচ্চ KB</label><input id="shop-photo-maxkb" type="number" min="0" value="100">
+          </div>
+          <img id="shop-photo-preview" alt="তৈরি ছবির প্রিভিউ" hidden style="max-width:160px;border-radius:8px">
+          <div class="row cw-row">
+            <button id="shop-photo-make" type="button" class="btn-secondary shop-big">ছবি বানান</button>
+            <button id="shop-photo-download" type="button" class="btn-primary shop-big">⬇ ছবি নামান</button>
+            <button id="shop-photo-sheet" type="button" class="btn-secondary shop-big">🖨 4×6 শিট (৪টি)</button>
+          </div>
+        </div>
+        <div class="cw-card">
+          <h2 class="cw-title">📄 PDF — মার্জ / ভাগ / প্রিন্ট</h2>
+          <input id="shop-pdf-files" type="file" accept=".pdf,application/pdf" multiple aria-label="PDF ফাইল">
+          <label class="field-label" for="shop-pdf-pages">পৃষ্ঠা (ভাগের জন্য, যেমন 1-3,5)</label>
+          <input id="shop-pdf-pages" type="text" placeholder="1-3,5">
+          <div class="row cw-row">
+            <button id="shop-pdf-merge" type="button" class="btn-secondary shop-big">🔗 মার্জ করুন</button>
+            <button id="shop-pdf-split" type="button" class="btn-secondary shop-big">✂️ ভাগ করুন</button>
+            <button id="shop-print" type="button" class="btn-primary shop-big">🖨 প্রিন্ট</button>
+          </div>
+        </div>
+        <div class="cw-card">
+          <h2 class="cw-title">📱 ফোনে স্ক্যান → Desktop</h2>
+          <p class="hint">QR scan করে ফোনে কাগজের ছবি তুলুন। তথ্য যাচাই করে তবেই ফর্মে বসবে, server-এর ছবি সঙ্গে সঙ্গে মুছে যাবে।</p>
+          <button id="scan-start" type="button" class="btn-primary btn-full shop-big">📷 ফোনে স্ক্যান শুরু করুন</button>
+          <img id="scan-qr" alt="ফোনে scan করার QR code" hidden style="width:240px;max-width:100%;background:#fff;padding:8px;border-radius:12px">
+          <p id="scan-status" class="hint" role="status" aria-live="polite"></p>
+          <div id="scan-review"></div>
+          <button id="scan-apply" type="button" class="btn-primary btn-full shop-big" hidden>✓ যাচাই করা তথ্য ফর্মে বসান</button>
+          <button id="scan-cancel" type="button" class="btn-ghost btn-full">বাতিল / মুছুন</button>
+        </div>
+        <div class="cw-card">
+          <h2 class="cw-title">🔎 ডকুমেন্ট স্ক্যান / লেখা বের করা</h2>
+          <input id="shop-ocr-file" type="file" accept="image/*" aria-label="ডকুমেন্টের ছবি">
+          <textarea id="shop-ocr-text" rows="3" placeholder="অথবা ডকুমেন্টের লেখা এখানে paste করুন" aria-label="ডকুমেন্টের লেখা"></textarea>
+          <button id="shop-ocr-run" type="button" class="btn-secondary btn-full shop-big">NID / মোবাইল / ইমেইল বের করে বসান</button>
         </div>
       </section>
       <div id="log" aria-live="polite"></div>
@@ -374,6 +469,8 @@
 <script src="github-client.js"></script>
 <script src="editor.js"></script>
 <script src="hybrid-builder.js"></script>
+<script src="shop.js"></script>
+<script src="scan.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

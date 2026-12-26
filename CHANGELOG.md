@@ -9,6 +9,15 @@ asset names always agree).
 ## [Unreleased]
 
 ### Added
+- Computer-shop tools (🖥️ দোকান tab, `src/shop.js`): Bengali big-button UI,
+  customer profiles stored only in local storage (consent-gated, masked
+  list, delete), one-click application form fill on the active page
+  (password/OTP/CAPTCHA/payment/PIN fields never filled — human does
+  those), application document checklists, upload size/type checker,
+  photo passport/visa/stamp/signature resize+compress to a KB target with
+  4x6 print sheet, PDF merge/split via vendored pdf-lib (MIT, lazy-loaded)
+  and print helper, document text extraction (built-in TextDetector when
+  available, else paste text) pulling NID/mobile/email/DOB locally.
 - Pairing-code redemption to the website-builder server (fixed origin):
   6-digit code redeemed via `/api/auth/pair` for a `pairingId`, sent in
   `x-nexus-pairing` header (never `Bearer`), masked in UI; server free lane

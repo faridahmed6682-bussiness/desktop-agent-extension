@@ -1747,7 +1747,7 @@
       info.optionsHash = optionsHash;
       info.optionsCount = el.options.length;
     }
-    if (info.secret || info.sensitiveValue || info.type === 'file') info.value = null;
+    if (info.secret || info.sensitiveValue || info.type === 'file' || (el.getAttribute && el.getAttribute('data-ba-shop-filled'))) info.value = null; /* shop-filled customer values never reach model */
     else if (tag === 'input' || tag === 'textarea' || tag === 'select') info.value = el.value || '';
     else if (el.isContentEditable) info.value = Logic.cleanText(el.innerText || '', 40);
     info.fingerprint = Logic.fingerprint(info);
