@@ -28,3 +28,10 @@ test('panel + build wire photoclear, consent present', () => {
   assert.match(html, /id="pc-run"/); assert.match(html, /id="pc-consent"/);
   assert.match(html, /photoclear\.js/); assert.match(build, /'photoclear\.js'/);
 });
+test('audit fixes: no prechecked site, captcha blocks upload, EXIF strip', () => {
+  const src = readFileSync(new URL('../src/photoclear.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /cb\.checked = true/);
+  assert.match(src, /if \(done\.captcha\) return done/);
+  assert.match(src, /EXIF\/GPS/);
+  assert.match(src, /pcRunning/);
+});

@@ -92,7 +92,10 @@
       });
     }).catch(function () { note('ছবি পড়া যায়নি — আবার scan করুন।'); });
   }
+  var scanGen = 0;
   $('scan-start').addEventListener('click', function () {
+    if (typeof TextDetector === 'undefined') { note('⚠ এই ব্রাউজারে OCR নেই (Chrome/Edge-এ flag লাগতে পারে) — ছবি নষ্ট হবে বলে QR শুরু করা হয়নি। ডকুমেন্টের লেখা paste করে তথ্য বের করুন।'); return; }
+    var myGen = ++scanGen;
     stopPoll(); deleteServer();
     token().then(function (tok) {
       if (!tok) { note('আগে সেটিংস থেকে Website Builder server-এ pairing login করুন।'); return; }
@@ -101,6 +104,7 @@
       return fetch(SERVER + '/api/scan/sessions', { method: 'POST', headers: headers(tok), body: '{}' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
+          if (myGen !== scanGen) { if (d && d.id) { sessionId = d.id; deleteServer(); } return; }
           if (!d.success) { note('QR হয়নি — pairing আবার করে চেষ্টা করুন।'); return; }
           sessionId = d.id;
           var img = $('scan-qr'); img.src = d.qr; img.hidden = false;
@@ -125,7 +129,7 @@
     }).catch(function () { note('Server-এ পৌঁছানো যায়নি — internet দেখে আবার চাপুন।'); });
   });
   $('scan-cancel').addEventListener('click', function () {
-    stopPoll(); deleteServer(); $('scan-qr').hidden = true; note('বাতিল — server-এর session মুছে দেওয়া হয়েছে।');
+    scanGen++; stopPoll(); deleteServer(); $('scan-qr').hidden = true; note('বাতিল — server-এর session মুছে দেওয়া হয়েছে।');
   });
   $('scan-apply').addEventListener('click', function () {
     var gate = globalThis.BrowserAgentShopPlus && globalThis.BrowserAgentShopPlus.approvalPlan('scanApply', {});

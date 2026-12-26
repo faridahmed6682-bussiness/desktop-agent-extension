@@ -28,7 +28,7 @@
   ];
 
   var HUMAN_STOP_RE = /(pass(word|code|phrase)|otp|one[- ]?time|verification|code sent|sent to your|captcha|recaptcha|hcaptcha|turnstile|\bpin\b|mpin|cvv|cvc|card number|card ?holder|name on card|credit card|debit card|bkash|nagad|rocket|upay|mobile banking|payment|pay now|পাসওয়ার্ড|ওটিপি|ক্যাপচা|পিন|কার্ড নম্বর|কার্ড নাম্বার|পেমেন্ট|বিকাশ|নগদ|রকেট|উপায়|মোবাইল ব্যাংকিং)/i;
-  var OTHER_PERSON_RE = /(guardian|nominee|spouse|husband|wife|referee|emergency|username|user name|bank|branch|account holder|ip address|website|school|college|mother tongue|passport|পাসপোর্ট|অভিভাবক|নমিনি|স্বামী|স্ত্রী|জরুরি|বিদ্যালয়)/i;
+  var OTHER_PERSON_RE = /(guardian|nominee|spouse|husband|wife|referee|emergency|username|user name|bank|branch|account holder|ip address|website|school|college|institute|university|exam|surname|filename|file name|mother tongue|passport|পাসপোর্ট|অভিভাবক|নমিনি|স্বামী|স্ত্রী|জরুরি|বিদ্যালয়)/i;
 
   function isHumanStopField(desc) {
     var d = desc || {};
@@ -50,7 +50,7 @@
     var d = desc || {};
     var earlyText = normalize([d.label, d.name, d.id, d.placeholder].join(' '));
     if (OTHER_PERSON_RE.test(earlyText)) return null;
-    if (/(father|mother|পিতা|মাতা)/.test(earlyText) && /(mobile|phone|email|nid|national|মোবাইল|ফোন|ইমেইল|এনআইডি)/.test(earlyText)) return null;
+    if (/(father|mother|পিতা|মাতা)/.test(earlyText) && !/(father'?s name|mother'?s name|পিতার নাম|মাতার নাম|^\s*(father|mother|পিতা|মাতা)\s*$)/.test(earlyText)) return null;
     var ac = normalize(d.autocomplete);
     if (ac === 'name') return 'name';
     if (ac === 'email') return 'email';
@@ -295,7 +295,7 @@
     if (expectedHost && location.host !== expectedHost) return { filled: 0, skippedSecret: 0, unmatched: 0, skippedExisting: 0, captcha: false, hostMismatch: true };
     // Runs in page. Same rules as matchField/isHumanStopField above.
     var stopRe = /(pass(word|code|phrase)|otp|one[- ]?time|verification|code sent|sent to your|captcha|recaptcha|hcaptcha|turnstile|\bpin\b|mpin|cvv|cvc|card number|card ?holder|name on card|credit card|debit card|bkash|nagad|rocket|upay|mobile banking|payment|pay now|পাসওয়ার্ড|ওটিপি|ক্যাপচা|পিন|কার্ড নম্বর|কার্ড নাম্বার|পেমেন্ট|বিকাশ|নগদ|রকেট|উপায়|মোবাইল ব্যাংকিং)/i;
-    var otherRe = /(guardian|nominee|spouse|husband|wife|referee|emergency|username|user name|bank|branch|account holder|ip address|website|school|college|mother tongue|passport|পাসপোর্ট|অভিভাবক|নমিনি|স্বামী|স্ত্রী|জরুরি|বিদ্যালয়)/i;
+    var otherRe = /(guardian|nominee|spouse|husband|wife|referee|emergency|username|user name|bank|branch|account holder|ip address|website|school|college|institute|university|exam|surname|filename|file name|mother tongue|passport|পাসপোর্ট|অভিভাবক|নমিনি|স্বামী|স্ত্রী|জরুরি|বিদ্যালয়)/i;
     function norm(x) { return String(x || '').toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
     var filled = 0, skippedSecret = 0, unmatched = 0, skippedExisting = 0;
     document.querySelectorAll('input, textarea, select').forEach(function (el) {
@@ -304,6 +304,8 @@
       if (el.disabled || el.readOnly) return;
       var rect = el.getBoundingClientRect();
       if (!rect.width && !rect.height) return;
+      var cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) return;
       var label = '';
       if (el.id) { var l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = l.textContent; }
       if (!label && el.closest('label')) label = el.closest('label').textContent;
@@ -311,7 +313,9 @@
       var desc = norm([label, el.name, el.id, el.placeholder, el.getAttribute('aria-label')].join(' '));
       if (type === 'password' || /one-time-code|cc-|current-password|new-password/.test(ac) || stopRe.test(desc)) { skippedSecret++; return; }
       if (otherRe.test(desc)) { unmatched++; return; }
-      if (/(father|mother|পিতা|মাতা)/.test(desc) && /(mobile|phone|email|nid|national|মোবাইল|ফোন|ইমেইল|এনআইডি)/.test(desc)) { unmatched++; return; }
+      if (/(father|mother|পিতা|মাতা)/.test(desc) && !/(father'?s name|mother'?s name|পিতার নাম|মাতার নাম)/.test(desc)) { unmatched++; return; }
+      var formEl = el.closest('form');
+      if (formEl && stopRe.test(norm(formEl.textContent).slice(0, 2000))) { skippedSecret++; return; }
       var key = null;
       if (ac === 'name') key = 'name';
       else if (ac === 'email') key = 'email';

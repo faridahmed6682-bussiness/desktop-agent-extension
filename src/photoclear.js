@@ -48,7 +48,7 @@
   SITES.forEach(function (s, i) {
     var lab = document.createElement('label'); lab.className = 'toggle-row';
     var cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = s.id; cb.className = 'pc-site';
-    if (s.id === 'openpixels' || s.id === 'pixelcut') cb.checked = true;
+    /* no external site pre-checked */
     var sp = document.createElement('span'); sp.textContent = s.name + ' — ' + s.note;
     lab.appendChild(cb); lab.appendChild(sp); list.appendChild(lab);
   });
@@ -101,6 +101,7 @@
     if (expectedHost && location.host !== expectedHost && !location.host.endsWith('.' + expectedHost)) return { file: false, prompt: false, captcha: false, wrongHost: true };
     var done = { file: false, prompt: false, captcha: false };
     done.captcha = !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha');
+    if (done.captcha) return done; /* human first, no upload */
     try {
       var inputs = Array.prototype.filter.call(document.querySelectorAll('input[type="file"]'), function (i) { var a=(i.getAttribute('accept')||'').toLowerCase(); return !a || a.indexOf('image')!==-1 || a.indexOf('.jpg')!==-1 || a.indexOf('.png')!==-1; });
       if (inputs.length && dataUrl) {
@@ -131,7 +132,11 @@
       var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = rej; r.readAsDataURL(f);
     });
   }
+  var pcRunning = false;
+  $('pc-file').addEventListener('change', function () { $('pc-consent').checked = false; });
+  list.addEventListener('change', function () { $('pc-consent').checked = false; });
   $('pc-run').addEventListener('click', function () {
+    if (pcRunning) { note('আগের পাঠানো চলছে — শেষ হোক।'); return; }
     var f = $('pc-file').files[0];
     var plan = planRun(chosenIds(), $('pc-consent').checked, !!f);
     if (!plan.ok) { note(plan.error); return; }
@@ -140,8 +145,15 @@
     if (!window.confirm('কাস্টমারের ছবি এই site-গুলোতে যাবে:\n' + plan.sites.map(function (s) { return '• ' + s.name; }).join('\n') + '\n\nপ্রতিটা আলাদা tab-এ একসঙ্গে চলবে। Login/CAPTCHA এলে নিজে করবেন।\nঠিক থাকলে OK চাপুন।')) {
       note('বাতিল করা হয়েছে।'); return;
     }
-    note(plan.sites.length + 'টি tab খুলছে…');
-    fileToDataUrl(f).then(function (dataUrl) {
+    pcRunning = true; $('pc-consent').checked = false;
+    note(plan.sites.length + 'টি tab খুলছে… (EXIF/GPS মুছে পাঠানো হচ্ছে)');
+    createImageBitmap(f).then(function (bmp) {
+      var plan2 = localPlan(bmp.width, bmp.height);
+      var c = document.createElement('canvas'); c.width = plan2.outW; c.height = plan2.outH;
+      c.getContext('2d').drawImage(bmp, 0, 0, plan2.outW, plan2.outH);
+      if (bmp.close) bmp.close();
+      return c.toDataURL('image/jpeg', 0.92);
+    }).then(function (dataUrl) {
       var results = [];
       var chain = Promise.all(plan.sites.map(function (s) {
           return Promise.resolve(ext.tabs.create({ url: s.url, active: false })).then(function (tab) {
@@ -159,10 +171,10 @@
             });
           }).catch(function () { results.push(s.name + ': tab খোলেনি'); });
       }));
-      return chain.then(function () {
+      return chain.then(function () { pcRunning = false;
         note('✓ ' + results.join(' · ') + ' — যেটা আগে শেষ হবে সেটার ছবি download করে নিন, আগের ছবির সঙ্গে মিলিয়ে দেখুন (নাম/নম্বর বদলে গেলে নেবেন না)।');
         $('pc-consent').checked = false;
       });
-    }).catch(function () { note('ছবি পড়া যায়নি।'); });
+    }).catch(function () { pcRunning = false; note('ছবি পড়া যায়নি।'); });
   });
 })();
